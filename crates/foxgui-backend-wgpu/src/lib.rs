@@ -45,8 +45,10 @@
 //!   internal atlas); no font is bundled. If the machine
 //!   has no system fonts, measurement falls back to the core approximation
 //!   and text may not be drawn.
-//! - Continuous redraw is bounded by vsync; there is no on-demand
-//!   invalidation yet.
+//! - Continuous redraw is bounded by vsync while the window is
+//!   visible; there is no on-demand invalidation yet. Frames that
+//!   cannot be presented (occluded/minimized, surface not ready)
+//!   are skipped with backoff and do not consume input.
 //! - One window, no MSAA.
 
 #![forbid(unsafe_code)]
@@ -58,7 +60,7 @@ pub mod renderer;
 pub mod tessellate;
 pub mod text;
 
-pub use app::{run, AppConfig};
+pub use app::{run, try_run, AppConfig, BackendError};
 pub use platform::InputAccumulator;
 pub use renderer::WgpuRenderer;
 pub use text::{CosmicTextMeasurer, FontConfig, SharedFontSystem, LINE_HEIGHT_SCALE};

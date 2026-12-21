@@ -183,7 +183,10 @@ cargo test --workspace
 ## Limitations & next steps
 
 - **The backend is still a prototype.** One window, continuous
-  redraw bounded by vsync, no MSAA.
+  redraw bounded by vsync while visible, no MSAA. Frames that
+  cannot be presented are skipped with backoff and do not consume
+  input; startup/fatal failures are reported by `try_run` as
+  `BackendError`.
 - **Text uses real font metrics.** The wgpu backend draws text
   with glyphon/cosmic-text (system fonts, glyphon's internal
   atlas) and the runner automatically installs a

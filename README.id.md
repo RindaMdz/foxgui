@@ -176,7 +176,10 @@ cargo test --workspace
 ## Keterbatasan MVP & langkah berikutnya
 
 - **Backend masih prototipe.** Satu window, redraw berkelanjutan
-  dibatasi vsync, tanpa MSAA.
+  dibatasi vsync selama window terlihat, tanpa MSAA. Frame yang
+  tidak bisa dipresentasikan dilewati dengan backoff dan tidak
+  mengonsumsi input; kegagalan startup/fatal dilaporkan `try_run`
+  sebagai `BackendError`.
 - **Teks memakai metrik font asli (Tahap 3).** Backend wgpu
   menggambar teks dengan glyphon/cosmic-text (font sistem, atlas
   internal glyphon) dan runner otomatis memasang

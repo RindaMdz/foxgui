@@ -399,6 +399,40 @@ mod tests {
     }
 
     #[test]
+    fn input_is_held_until_taken() {
+        // The frame loop acquires a surface texture before taking
+        // input; while frames are skipped, edge events must stay
+        // accumulated and be delivered exactly once afterwards.
+        let mut acc = InputAccumulator::new();
+        acc.handle_event(&WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+        });
+        acc.handle_event(&WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Left,
+        });
+        acc.handle_event(&WindowEvent::MouseWheel {
+            device_id: DeviceId::dummy(),
+            delta: MouseScrollDelta::LineDelta(0.0, -1.0),
+            phase: winit::event::TouchPhase::Moved,
+        });
+
+        // Several skipped frames pass without take_input.
+        let input = acc.take_input(0.016);
+        assert!(input.mouse_pressed[0], "held click press is delivered");
+        assert!(input.mouse_released[0], "held click release is delivered");
+        assert_eq!(input.scroll_delta, Vec2::new(0.0, 1.0));
+
+        // And only once.
+        let input = acc.take_input(0.016);
+        assert!(!input.mouse_pressed[0] && !input.mouse_released[0]);
+        assert_eq!(input.scroll_delta, Vec2::ZERO);
+    }
+
+    #[test]
     fn resize_uses_current_scale() {
         let mut acc = InputAccumulator::new();
         // Scale changes (e.g. window moves to a HiDPI monitor), then

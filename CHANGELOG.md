@@ -6,7 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`try_run` with structured backend errors**: the wgpu/winit
+  runner now reports startup and fatal runtime failures as
+  `BackendError` (event loop, window, surface, adapter, device,
+  unsupported surface, device lost, validation) instead of
+  panicking. `run` remains as a panicking wrapper.
+
 ### Fixed
+
+- **Skipped frames no longer consume input**: the runner acquires
+  the surface texture before running the UI frame. When a frame
+  cannot be presented (occluded/minimized window, surface timeout,
+  outdated/lost surface), the UI closure is not called and
+  accumulated clicks, keys, text, and scroll are held for the next
+  presented frame. Outdated/lost surfaces are reconfigured or
+  recreated and acquisition is retried once. While frames keep
+  being skipped, redraws back off exponentially (16 ms up to
+  250 ms) and the event loop waits, so an occluded window no
+  longer busy-loops. A GPU validation error or lost device stops
+  the runner with a `BackendError` instead of being silently
+  discarded forever.
 
 - **AltGr text and key repeats**: characters produced with AltGr
   (Ctrl+Alt, as Windows reports it) are inserted as typed text

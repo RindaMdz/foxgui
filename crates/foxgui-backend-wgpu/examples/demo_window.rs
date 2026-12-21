@@ -18,7 +18,7 @@
 //! drawing 30 frames.
 
 use foxgui::Vec2;
-use foxgui_backend_wgpu::{run, AppConfig};
+use foxgui_backend_wgpu::{try_run, AppConfig};
 
 fn main() {
     let max_frames = std::env::var("FOXGUI_DEMO_FRAMES")
@@ -31,7 +31,7 @@ fn main() {
     let mut count = 3i32;
     let mut name = String::from("FoxGui");
 
-    run(
+    let result = try_run(
         AppConfig {
             title: "FoxGui — Demo Window".to_string(),
             max_frames,
@@ -85,4 +85,8 @@ fn main() {
                 });
         },
     );
+    if let Err(error) = result {
+        eprintln!("demo_window: {error}");
+        std::process::exit(1);
+    }
 }
