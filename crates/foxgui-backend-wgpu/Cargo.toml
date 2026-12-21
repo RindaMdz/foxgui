@@ -1,0 +1,22 @@
+[package]
+name = "foxgui-backend-wgpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# wgpu 30 membutuhkan Rust >= 1.87.
+rust-version = "1.87"
+description = "Backend wgpu + winit untuk FoxGui: menggambar DrawData dan menerjemahkan event winit menjadi Input core."
+readme = "../../README.md"
+keywords = ["gui", "wgpu", "winit", "immediate-mode"]
+categories = ["gui", "rendering"]
+
+[dependencies]
+foxgui.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+# Renderer teks di atas wgpu (cosmic-text + font sistem).
+# Tahap 3 akan mengganti pengukuran layout core dengan metrik aslinya.
+glyphon.workspace = true
+# block_on untuk inisialisasi async wgpu (adapter/device) di event loop winit.
+pollster.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "foxgui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version = "1.70"
+description = "Library GUI immediate-mode yang bersih dan modular untuk Rust, terpisah dari backend rendering dan platform."
+readme = "../../README.md"
+keywords = ["gui", "immediate-mode", "ui", "rust"]
+categories = ["gui"]
+
+# Core FoxGui sengaja TANPA dependensi eksternal.
+# Backend (wgpu, winit, font, dsb.) hidup di crate terpisah
+# (foxgui-backend-wgpu) dan berkomunikasi lewat kontrak
+# Input/DrawData di docs/backend-contract.md.
+[dependencies]

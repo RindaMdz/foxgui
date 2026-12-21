@@ -4,10 +4,12 @@ Library GUI *immediate-mode* yang bersih, modular, dan ramah manusia untuk
 Rust — terinspirasi oleh konsep immediate-mode GUI secara umum, dengan
 desain API orisinal FoxGui.
 
-> **Status: MVP (v0.1.0).** Core GUI sudah berfungsi penuh dan teruji,
-> tetapi belum ada backend renderer/platform. Output core adalah
-> *draw list* yang siap digambar backend pilihan Anda; contoh-contoh di
-> repository ini berjalan headless dan mencetak draw command-nya.
+> **Status: MVP + prototipe backend (v0.1.0).** Core GUI berfungsi
+> penuh dan teruji, dan backend resmi pertama
+> (`foxgui-backend-wgpu`, wgpu + winit) sudah dapat membuka window
+> sungguhan dengan widget interaktif. Core tetap terpisah total dari
+> backend: outputnya *draw list* yang dapat digambar backend pilihan
+> Anda, dan contoh headless-nya mencetak draw command.
 
 ## Ide dasar
 
@@ -97,71 +99,73 @@ terverifikasi dapat dikompilasi dan dijalankan oleh `cargo test`.
 
 ## Struktur repository
 
-FoxGui dimulai sebagai **satu crate** dengan modul-modul yang rapi,
-bukan banyak crate kosong. Batas modulnya sudah mengikuti batas crate
-masa depan (core / types / backend), sehingga migrasi ke Cargo workspace
-nanti bersifat mekanis. Alasan lengkapnya ada di
-[`docs/architecture.md`](docs/architecture.md).
+FoxGui adalah Cargo workspace dengan dua crate:
+
+- **`crates/foxgui`** — core: layout, interaksi, state, draw list.
+  **Nol dependensi eksternal**, tanpa `unsafe`, tanpa global state.
+- **`crates/foxgui-backend-wgpu`** — backend resmi pertama: renderer
+  wgpu untuk `DrawData` (bentuk + teks glyphon/font sistem) dan
+  integrasi winit yang menerjemahkan event menjadi `Input`, mengikuti
+  kontrak persis di
+  [`docs/backend-contract.md`](docs/backend-contract.md).
 
 ```text
 foxgui/
-├── Cargo.toml
-├── README.md
-├── LICENSE
-├── CONTRIBUTING.md
-├── CHANGELOG.md
-├── CODE_OF_CONDUCT.md
+├── Cargo.toml              # workspace (versi dependensi bersama)
+├── README.md  LICENSE  CONTRIBUTING.md  CHANGELOG.md
 ├── docs/
 │   ├── architecture.md
 │   ├── backend-contract.md # kontrak persis untuk penulis backend
 │   └── review-arsitektur-api.md
-├── examples/
-│   ├── hello_world.rs      # satu window, label, tombol (headless)
-│   ├── basic_widgets.rs    # semua widget dasar
-│   └── demo.rs             # simulasi klik/drag/mengetik frame demi frame
-├── src/
-│   ├── lib.rs
-│   ├── context.rs          # FoxGui: lifecycle frame, ID/layout/clip stack
-│   ├── input.rs            # Input dari backend platform
-│   ├── id.rs               # identitas widget + pemisah ##
-│   ├── layout.rs           # mesin layout berbasis kursor
-│   ├── style.rs            # warna & parameter gaya
-│   ├── text.rs             # trait TextMeasurer (metrik font backend)
-│   ├── state.rs            # state interaksi antar-frame
-│   ├── response.rs         # hasil interaksi widget
-│   ├── draw.rs             # draw command & draw list
-│   ├── geometry.rs         # Vec2 & Rect
-│   ├── widget.rs           # trait Widget untuk widget kustom
-│   └── widgets/
-│       ├── label.rs  button.rs  checkbox.rs  slider.rs
-│       └── text_edit.rs  separator.rs  window.rs
-└── tests/                  # integration test simulasi frame
+└── crates/
+    ├── foxgui/             # core, nol dependensi
+    │   ├── src/            # context, input, layout, draw, widgets, ...
+    │   ├── examples/       # contoh headless (hello_world, demo, ...)
+    │   └── tests/          # integration test simulasi frame
+    └── foxgui-backend-wgpu/
+        ├── src/            # app (runner), platform (winit), renderer (wgpu)
+        └── examples/
+            └── demo_window.rs  # window sungguhan, widget interaktif
 ```
+
+Alasan keputusan arsitekturnya ada di
+[`docs/architecture.md`](docs/architecture.md).
 
 ## Mencoba
 
-Membutuhkan Rust stable (MSRV 1.70).
+Membutuhkan Rust stable. Core saja MSRV 1.70; backend wgpu
+membutuhkan Rust >= 1.87 (syarat wgpu 30).
+
+Demo window sungguhan (wgpu + winit):
 
 ```bash
-cargo run --example hello_world
-cargo run --example basic_widgets
-cargo run --example demo
-cargo test
+cargo run -p foxgui-backend-wgpu --example demo_window
+```
+
+Contoh headless core (tanpa window/GPU) dan test:
+
+```bash
+cargo run -p foxgui --example hello_world
+cargo run -p foxgui --example basic_widgets
+cargo run -p foxgui --example demo
+cargo test --workspace
 ```
 
 ## Keterbatasan MVP & langkah berikutnya
 
-- **Belum ada backend.** Langkah berikutnya: crate backend
-  `foxgui-backend-wgpu` + integrasi winit yang menerjemahkan event ke
-  `Input` dan menggambar `DrawData`.
+- **Backend masih prototipe.** Satu window, redraw berkelanjutan
+  dibatasi vsync, tanpa MSAA. Teks digambar glyphon (font sistem),
+  tetapi pengukuran layout masih aproksimasi core (lihat butir
+  berikutnya), jadi teks dapat sedikit tidak pas di kotak widget.
 - **Pengukuran teks bawaan adalah aproksimasi** deterministik berbasis
   ukuran font, placeholder sampai backend memasang metrik font
   sebenarnya lewat trait `TextMeasurer`
   (`gui.set_text_measurer(...)`); seluruh widget sudah memakainya.
 - **Kontrak backend sudah dikunci** (koordinat/DPI, warna sRGB,
   semantik draw command, guard lifecycle) di
-  [`docs/backend-contract.md`](docs/backend-contract.md), siap diuji
-  prototipe backend wgpu + winit berikutnya.
+  [`docs/backend-contract.md`](docs/backend-contract.md) dan kini
+  diimplementasikan backend wgpu + winit. Langkah berikutnya:
+  font atlas/metrik teks asli lewat `TextMeasurer`.
 - Input teks satu baris tanpa seleksi, clipboard, atau IME.
 - Belum ada: collapse/close window, resize window, menu, tabel, docking,
   multi-line text, dan aksesibilitas.

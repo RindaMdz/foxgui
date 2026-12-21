@@ -8,6 +8,20 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Ditambahkan
 
+- **Backend wgpu + winit** (`crates/foxgui-backend-wgpu`, Tahap 2):
+  runner window + frame loop, penerjemahan event winit menjadi
+  `Input` (koordinat fisik dibagi skala DPI, scroll, keyboard, teks),
+  dan renderer wgpu untuk `DrawData` sesuai
+  `docs/backend-contract.md` — rect membulat + border dalam, circle,
+  line butt-cap, clip scissor efektif, painter's order persis, warna
+  linear untuk target sRGB. Teks digambar glyphon (font sistem);
+  pengukuran layout masih aproksimasi core sampai Tahap 3.
+  Demo interaktif: `cargo run -p foxgui-backend-wgpu --example demo_window`.
+- **Migrasi Cargo workspace**: core pindah utuh ke `crates/foxgui`
+  (API tidak berubah, tetap nol dependensi), versi dependensi bersama
+  di `workspace.dependencies` (wgpu 30 — dipilih karena glyphon 0.12
+  bergantung padanya — winit 0.30, glyphon 0.12).
+
 - **Kontrak backend tertulis** di `docs/backend-contract.md` (Tahap 1,
   menindaklanjuti S7/D5 review arsitektur): koordinat piksel logis
   asal kiri-atas, pembagian kerja DPI, ruang warna sRGB dengan alpha

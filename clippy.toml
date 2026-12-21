@@ -1,1 +1,2 @@
-msrv = "1.70"
+# MSRV per crate dinyatakan di Cargo.toml masing-masing
+# (core 1.70, backend 1.87 mengikuti wgpu 30); clippy membacanya dari sana.

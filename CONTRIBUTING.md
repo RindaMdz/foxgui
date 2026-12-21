@@ -11,8 +11,8 @@ dihargai.
 3. Jalankan test sebelum dan sesudah perubahan Anda:
 
    ```bash
-   cargo test
-   cargo run --example hello_world
+   cargo test --workspace
+   cargo run -p foxgui --example hello_world
    ```
 
 ## Standar kode
@@ -21,8 +21,8 @@ Sebelum membuka pull request, pastikan semuanya bersih:
 
 ```bash
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 Prinsip yang dijaga project ini:

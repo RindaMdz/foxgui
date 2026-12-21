@@ -3,34 +3,40 @@
 Dokumen ini menjelaskan keputusan desain FoxGui MVP: mengapa bentuknya
 seperti ini, bagaimana data mengalir, dan bagaimana ia akan tumbuh.
 
-## Keputusan utama: satu crate dulu
+## Keputusan utama: workspace dua crate (Tahap 2)
 
-Spesifikasi awal mempertimbangkan Cargo workspace dengan crate
-`foxgui`, `foxgui-core`, `foxgui-types`, dan `foxgui-backend-wgpu`.
-Untuk MVP, FoxGui dimulai sebagai **satu crate** karena:
+FoxGui dimulai sebagai satu crate pada MVP, lalu bermigrasi ke Cargo
+workspace pada Tahap 2 (2026-12-21) ketika backend pertama benar-benar
+ada — persis seperti direncanakan: migrasi bersifat mekanis karena
+batas modul core sudah mengikuti batas crate.
 
-1. Belum ada backend, jadi crate backend akan kosong.
-2. Batas antara "types" dan "core" belum terbukti oleh pemakaian nyata;
-   memisahkannya sekarang hanya menambah gesekan (versi, re-export,
-   dependensi antar-crate) tanpa manfaat.
-3. Satu crate lebih mudah dipahami kontributor baru dan lebih cepat
-   dikompilasi/ditest.
+```text
+crates/
+├── foxgui/                  # core: nol dependensi eksternal
+└── foxgui-backend-wgpu/     # backend: wgpu + winit + glyphon
+```
 
-Yang penting, **batas modul di dalam crate sudah mengikuti batas crate
-masa depan**:
-
-| Modul sekarang | Calon crate masa depan |
-| --- | --- |
-| `geometry`, `style` (warna), `id` | `foxgui-types` |
-| `context`, `input`, `layout`, `state`, `response`, `draw`, `widgets` | `foxgui-core` |
-| (belum ada) | `foxgui-backend-wgpu`, `foxgui-backend-winit`, ... |
-| `lib.rs` (re-export) | `foxgui` (facade) |
-
-Migrasi nanti bersifat mekanis: pindahkan file, sesuaikan `use`, dan
-jadikan `foxgui` facade yang me-re-export core + backend bawaan.
-Aturan yang menjaga migrasi tetap mudah: **core tidak boleh bergantung
-pada backend apa pun**, dan saat ini core bahkan tidak memiliki
-dependensi eksternal sama sekali.
+- **Core (`foxgui`)** tidak berubah API-nya saat dipindah dan tetap
+  tanpa dependensi, `forbid(unsafe)`, tanpa global state. Ia tidak
+  tahu wgpu/winit sama sekali.
+- **Backend (`foxgui-backend-wgpu`)** satu crate dengan modul
+  terpisah jelas: `platform` (event winit → `Input`), `tessellate`
+  (geometri murni `DrawData` → segmen segitiga/teks, teruji tanpa
+  GPU), `renderer` (wgpu + teks glyphon), dan `app` (runner window
+  + frame loop). Crate backend-winit terpisah belum dibuat: belum ada
+  renderer kedua yang akan memakainya.
+- Versi dependensi bersama dikunci di `workspace.dependencies` root:
+  wgpu 30 (bukan 31, karena glyphon 0.12 bergantung pada wgpu 30),
+  winit 0.30, glyphon 0.12, pollster 0.4.
+- Renderer mempertahankan painter's order persis kontrak: segmen
+  bentuk/teks dengan clip masing-masing di-submit berurutan dalam
+  render pass terpisah. Target sRGB menerima warna linear (blending
+  linear), target non-sRGB menerima sRGB apa adanya.
+- Teks digambar glyphon dengan font sistem; pengukuran layout masih
+  aproksimasi core sampai Tahap 3 memasang metrik asli lewat
+  `TextMeasurer`.
+- Loop redraw berkelanjutan dibatasi vsync: sederhana dan benar
+  untuk kursor berkedip/drag/hover; invalidasi on-demand menyusul.
 
 ## Aliran data satu frame
 
@@ -61,9 +67,11 @@ Tiga kontrak yang memisahkan core dari dunia luar (persisnya di
   renderer. Core tidak menggambar apa pun sendiri.
 
 Karena kontraknya berupa data biasa, core dapat diuji tanpa window:
-integration test di `tests/` menyusun `Input` secara manual, mensimulasi
-klik/drag/ketik frame demi frame, dan memeriksa `Response` serta draw
-list. Contoh di `examples/` melakukan hal yang sama secara headless.
+integration test di `crates/foxgui/tests/` menyusun `Input` secara
+manual, mensimulasi klik/drag/ketik frame demi frame, dan memeriksa
+`Response` serta draw list. Contoh headless ada di
+`crates/foxgui/examples/`; demo window sungguhan ada di
+`crates/foxgui-backend-wgpu/examples/demo_window.rs`.
 
 ## Tanggung jawab modul
 
@@ -201,7 +209,7 @@ konten (konten dapat digulir melewati ujungnya).
 
 ## Yang sengaja belum ada
 
-Backend wgpu/winit, font atlas, seleksi teks/clipboard/IME, collapse &
+Font atlas/metrik teks asli, seleksi teks/clipboard/IME, collapse &
 resize window, menu, tabel, docking, layout lanjutan, animasi, dan
 aksesibilitas. Semuanya direncanakan di atas fondasi ini tanpa mengubah
 kontrak `Input`/`Response`/`DrawData` secara fundamental.

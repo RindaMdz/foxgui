@@ -1,17 +1,27 @@
-[package]
-name = "foxgui"
+# Workspace FoxGui: core tanpa dependensi + backend wgpu/winit.
+# Manifest virtual: tidak ada package di root, semua kode hidup di crates/.
+[workspace]
+members = ["crates/foxgui", "crates/foxgui-backend-wgpu"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.70"
-description = "Library GUI immediate-mode yang bersih dan modular untuk Rust, terpisah dari backend rendering dan platform."
 license = "MIT"
-readme = "README.md"
-keywords = ["gui", "immediate-mode", "ui", "rust"]
-categories = ["gui"]
+repository = "https://github.com/RindaMdz/foxgui"
 
-# Core FoxGui sengaja TANPA dependensi eksternal.
-# Backend (wgpu, winit, font, dsb.) akan hidup di crate terpisah di masa depan.
-[dependencies]
+# Versi bersama dikunci di sini agar semua crate konsisten.
+# wgpu 30 dipilih (bukan 31) karena glyphon 0.12 — renderer teks yang
+# dipakai backend — bergantung pada wgpu 30; mencampur wgpu 31 di
+# aplikasi dan wgpu 30 di glyphon akan menghasilkan dua tipe wgpu yang
+# tidak kompatibel. winit 0.30 adalah rilis stabil terakhir yang
+# berpasangan dengan ekosistem wgpu 30/glyphon 0.12.
+[workspace.dependencies]
+foxgui = { path = "crates/foxgui" }
+wgpu = "30.0"
+winit = "0.30"
+glyphon = "0.12"
+pollster = "0.4"
 
 [profile.release]
 # Library kecil: utamakan keterbacaan dan ukuran wajar, bukan optimasi ekstrem.
