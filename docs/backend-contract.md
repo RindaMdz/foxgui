@@ -127,9 +127,10 @@ menggambar apa pun.
   wrapping. Shaping, RTL, dan glyph yang hilang adalah tanggung jawab
   backend; teks apa pun (termasuk karakter kontrol/newline) tidak boleh
   membuat backend panic. Backend resmi memakai shaping lanjutan
-  cosmic-text untuk ukur dan gambar; perilaku grapheme/segmentasi
-  kursor core belum diputuskan (lihat review arsitektur S3) dan
-  kursor `text_input` masih bergerak per karakter Unicode scalar.
+  cosmic-text untuk ukur dan gambar; segmentasi grapheme kursor
+  adalah urusan core (`grapheme.rs`, subset praktis UAX #29 tanpa
+  dependensi) dan kursor `text_input` bergerak/menghapus per
+  grapheme cluster, tidak pernah berhenti di tengah cluster.
 
 ### `PushClip { rect }` / `PopClip`
 

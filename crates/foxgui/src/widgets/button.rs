@@ -1,4 +1,4 @@
-//! Widget tombol.
+//! The button widget.
 
 use crate::context::FoxGui;
 use crate::draw::DrawCommand;
@@ -7,7 +7,7 @@ use crate::id::split_label;
 use crate::response::Response;
 use crate::widget::Widget;
 
-/// Tombol sebagai nilai [`Widget`], untuk dipakai dengan `gui.add(...)`.
+/// A button as a [`Widget`] value, for use with `gui.add(...)`.
 #[derive(Debug, Clone, Copy)]
 #[must_use = "Button tidak menggambar apa pun sampai diserahkan ke gui.add(...)"]
 pub struct Button<'a> {
@@ -15,7 +15,7 @@ pub struct Button<'a> {
 }
 
 impl<'a> Button<'a> {
-    /// Membuat tombol baru.
+    /// Create a new button.
     pub fn new(label: &'a str) -> Self {
         Self { label }
     }
@@ -28,11 +28,11 @@ impl Widget for Button<'_> {
 }
 
 impl FoxGui {
-    /// Menampilkan tombol. Periksa [`Response::clicked`] untuk reaksi klik.
+    /// Show the button. Check [`Response::clicked`] to react to clicks.
     ///
-    /// Klik terdaftar saat tombol ditekan *dan* dilepas di atas tombol
-    /// yang sama, sehingga pengguna dapat membatalkan dengan menyeret
-    /// mouse keluar sebelum melepas.
+    /// A click registers when the button is pressed *and* released over the
+    /// same button, so the user can cancel by dragging the
+    /// mouse out before releasing.
     pub fn button(&mut self, label: &str) -> Response {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);

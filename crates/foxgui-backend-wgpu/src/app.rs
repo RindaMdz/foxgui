@@ -1,27 +1,27 @@
-//! Runner aplikasi: window winit + surface wgpu + frame loop FoxGui.
+//! Application runner: winit window + wgpu surface + FoxGui frame loop.
 //!
-//! Ini jalur termudah memakai backend: beri judul, ukuran, dan
-//! closure UI; runner mengurus event loop, inisialisasi GPU,
-//! penerjemahan event menjadi `Input`, dan menggambar `DrawData`
-//! tiap frame.
+//! This is the easiest way to use the backend: provide a title, a size, and
+//! a UI closure; the runner handles the event loop, GPU initialization,
+//! translating events into `Input`, and drawing `DrawData`
+//! every frame.
 //!
-//! Runner ini aplikasi satu window: semua event diteruskan ke GUI.
-//! `wants_mouse_input()`/`wants_keyboard_input()` core relevan bila
-//! GUI ditanam di aplikasi yang lebih besar (mis. viewport game);
-//! di sini tidak ada aplikasi di belakang GUI yang perlu dilindungi.
+//! This runner is a single-window application: all events go to the GUI.
+//! The core's `wants_mouse_input()`/`wants_keyboard_input()` matter when
+//! the GUI is embedded in a larger application (e.g. a game viewport);
+//! here there is no application behind the GUI to protect.
 //!
-//! Sebelum frame pertama, runner memasang
-//! [`CosmicTextMeasurer`](crate::text::CosmicTextMeasurer) yang
-//! berbagi sistem font dengan renderer ke `FoxGui`, jadi layout
-//! widget memakai metrik font asli yang sama dengan yang digambar
-//! (fallback ke aproksimasi core bila tidak ada font sistem).
+//! Before the first frame, the runner installs a
+//! [`CosmicTextMeasurer`](crate::text::CosmicTextMeasurer) that
+//! shares the renderer's font system into `FoxGui`, so widget layout
+//! uses the same real font metrics as what gets drawn
+//! (falling back to the core approximation when there are no system fonts).
 //!
-//! Loop-nya **redraw berkelanjutan** yang dibatasi vsync
-//! (`PresentMode::Fifo`): sederhana dan benar untuk GUI interaktif
-//! (kursor teks berkedip, drag, hover selalu mutakhir tanpa perlu
-//! melacak invalidasi). Harganya CPU/GPU bekerja tiap refresh
-//! display walau UI diam; optimasi on-demand adalah pekerjaan
-//! berikutnya, bukan prototipe ini.
+//! The loop is a **continuous redraw** bounded by vsync
+//! (`PresentMode::Fifo`): simple and correct for an interactive GUI
+//! (blinking text cursor, drag, and hover always stay up to date without
+//! tracking invalidation). The cost is CPU/GPU work on every display
+//! refresh even when the UI is idle; on-demand optimization is future
+//! work, not part of this prototype.
 
 use crate::platform::InputAccumulator;
 use crate::renderer::WgpuRenderer;
@@ -35,25 +35,25 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorIcon, Window, WindowId};
 
-/// Konfigurasi window aplikasi FoxGui.
+/// Configuration for a FoxGui application window.
 #[derive(Debug, Clone)]
 pub struct AppConfig {
-    /// Judul window.
+    /// Window title.
     pub title: String,
-    /// Ukuran awal area gambar dalam piksel logis.
+    /// Initial size of the drawing area in logical pixels.
     pub size: (f64, f64),
-    /// Warna latar di belakang UI (sRGB, alpha lurus).
+    /// Background color behind the UI (sRGB, straight alpha).
     pub clear_color: Color,
-    /// Nama keluarga font yang diutamakan untuk teks, mis.
-    /// `Some("DejaVu Sans".to_string())`. `None` (bawaan) memakai
-    /// keluarga generik sans-serif sistem. Keluarga yang tidak
-    /// terpasang jatuh ke fallback font cosmic-text, bukan error.
-    /// Pengukuran layout dan penggambaran memakai pilihan yang
-    /// sama, jadi keduanya selalu sepakat.
+    /// Preferred font family name for text, e.g.
+    /// `Some("DejaVu Sans".to_string())`. `None` (the default) uses the
+    /// system's generic sans-serif family. A family that is not
+    /// installed falls back to cosmic-text font fallback, not an error.
+    /// Layout measurement and drawing use the same choice,
+    /// so the two always agree.
     pub font_family: Option<String>,
-    /// Berhenti otomatis setelah sekian frame tergambar.
-    /// `None` = jalan sampai window ditutup. Berguna untuk smoke
-    /// test headless.
+    /// Stop automatically after this many frames have been drawn.
+    /// `None` = run until the window is closed. Useful for headless
+    /// smoke tests.
     pub max_frames: Option<u64>,
 }
 
@@ -69,16 +69,16 @@ impl Default for AppConfig {
     }
 }
 
-/// Menjalankan aplikasi FoxGui sampai window ditutup.
+/// Runs a FoxGui application until the window is closed.
 ///
-/// Closure `ui` dipanggil sekali per frame di antara
-/// `begin_frame`/`end_frame` yang diurus runner; di dalamnya panggil
-/// widget seperti biasa. State aplikasi ditangkap closure secara
-/// mutabel.
+/// The `ui` closure is called once per frame between the
+/// `begin_frame`/`end_frame` calls handled by the runner; call
+/// widgets as usual inside it. Application state is captured mutably
+/// by the closure.
 ///
 /// # Panics
-/// Panic bila event loop, window, adapter, atau device GPU tidak
-/// dapat dibuat (mis. tidak ada display/GPU sama sekali).
+/// Panics if the event loop, window, adapter, or GPU device cannot
+/// be created (e.g. there is no display/GPU at all).
 pub fn run(config: AppConfig, ui: impl FnMut(&mut FoxGui) + 'static) {
     let event_loop = EventLoop::new().expect("membuat event loop winit");
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -107,8 +107,8 @@ struct WindowState {
     input: InputAccumulator,
     last_frame: Instant,
     frames_drawn: u64,
-    // Window disimpan terakhir agar drop setelah surface
-    // (menghindari crash wgpu saat window ditutup).
+    // Window is kept last so it drops after the surface
+    // (avoiding a wgpu crash when the window closes).
     window: Arc<Window>,
 }
 
@@ -206,8 +206,8 @@ impl WindowState {
             .expect("membuat device wgpu");
 
         let caps = surface.get_capabilities(&adapter);
-        // Utamakan format sRGB agar blending linear (kontrak butir 3);
-        // renderer menyesuaikan diri bila hanya ada format non-sRGB.
+        // Prefer an sRGB format so blending is linear (contract item 3);
+        // the renderer adapts if only non-sRGB formats are available.
         let format = caps
             .formats
             .iter()
@@ -232,10 +232,10 @@ impl WindowState {
         };
         surface.configure(&device, &surface_config);
 
-        // Satu FontSystem bersama untuk renderer dan measurer:
-        // layout core mengukur dengan font/shaping yang sama dengan
-        // yang menggambar glyph (Tahap 3). Bila tidak ada font
-        // sistem, measurer jatuh ke aproksimasi core (tidak panic).
+        // One shared FontSystem for the renderer and the measurer:
+        // core layout measures with the same font/shaping as the one
+        // that draws the glyphs (Stage 3). If there are no system
+        // fonts, the measurer falls back to the core approximation (no panic).
         let renderer = WgpuRenderer::with_text(
             &device,
             &queue,
@@ -279,8 +279,8 @@ impl WindowState {
         let delta = now.duration_since(self.last_frame).as_secs_f32();
         self.last_frame = now;
 
-        // Geometri dari window adalah sumber kebenaran; sinkronkan
-        // tiap frame agar perubahan skala/resize tidak pernah basi.
+        // Window geometry is the source of truth; sync it
+        // every frame so scale/resize changes never go stale.
         let physical = self.window.inner_size();
         let scale = self.window.scale_factor() as f32;
         self.input
@@ -295,8 +295,8 @@ impl WindowState {
         self.gui.begin_frame(input);
         ui(&mut self.gui);
         let draw_data = self.gui.end_frame();
-        // Core meminta bentuk kursor (resize tepi window, I-beam
-        // teks); backend menerapkannya ke kursor sistem.
+        // The core requests a cursor shape (window edge resize, text
+        // I-beam); the backend applies it to the system cursor.
         self.window.set_cursor(match draw_data.mouse_cursor {
             MouseCursor::Text => CursorIcon::Text,
             MouseCursor::ResizeHorizontal => CursorIcon::EwResize,

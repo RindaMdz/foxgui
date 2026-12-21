@@ -1,217 +1,217 @@
-//! Draw command: output core yang diproses backend renderer.
+//! Draw commands: the core's output, processed by the renderer backend.
 //!
-//! Core tidak menggambar apa pun sendiri. Setiap frame menghasilkan
-//! [`DrawData`] berisi daftar [`DrawCommand`] berurutan (painter's order:
-//! perintah belakangan digambar di atas perintah sebelumnya). Backend
-//! bebas menerjemahkannya ke wgpu, OpenGL, software rasterizer, atau
-//! bahkan sekadar mencetaknya seperti contoh headless di `examples/`.
+//! The core draws nothing itself. Each frame produces a
+//! [`DrawData`] containing an ordered list of [`DrawCommand`]s (painter's order:
+//! later commands are drawn on top of earlier ones). A backend is
+//! free to translate them to wgpu, OpenGL, a software rasterizer, or
+//! even just print them, like the headless example in `examples/`.
 //!
-//! ## Kontrak clipping untuk backend
+//! ## Clipping contract for backends
 //!
-//! Clipping adalah *stack* dengan semantik yang sudah dihitung core:
+//! Clipping is a *stack* whose semantics the core has already computed:
 //!
-//! - Clip awal (sebelum `PushClip` pertama) adalah seluruh area gambar:
-//!   rect `(0, 0)` sampai [`DrawData::window_size`]. Backend harus
-//!   membatasi semua gambar ke area itu.
-//! - [`DrawCommand::PushClip`] membawa rect clip **efektif**: core sudah
-//!   meng-intersect-nya dengan seluruh clip induk yang aktif. Backend
-//!   cukup *mengganti* clip aktif dengan rect itu (mis. scissor rect),
-//!   **tanpa** meng-intersect lagi. Rect berukuran nol berarti tidak ada
-//!   yang terlihat sampai `PopClip` berikutnya.
-//! - [`DrawCommand::PopClip`] memulihkan clip efektif sebelumnya.
-//! - Core menjamin pasangan `PushClip`/`PopClip` dalam [`DrawData`]
-//!   selalu seimbang dan tidak pernah menutup clip awal.
+//! - The initial clip (before the first `PushClip`) is the whole drawing area:
+//!   the rect from `(0, 0)` to [`DrawData::window_size`]. The backend must
+//!   confine all drawing to that area.
+//! - [`DrawCommand::PushClip`] carries the **effective** clip rect: the core has
+//!   already intersected it with all active parent clips. The backend
+//!   simply *replaces* the active clip with that rect (e.g. a scissor rect),
+//!   **without** intersecting again. A zero-sized rect means nothing is
+//!   visible until the next `PopClip`.
+//! - [`DrawCommand::PopClip`] restores the previous effective clip.
+//! - The core guarantees that `PushClip`/`PopClip` pairs in [`DrawData`]
+//!   are always balanced and never close the initial clip.
 //!
-//! Karena rect yang diterbitkan adalah clip efektif yang sama dengan
-//! yang dipakai hit-test core, area yang terlihat dan area yang dapat
-//! diklik selalu sepakat.
+//! Because the published rect is the same effective clip used by the
+//! core's hit-testing, the visible area and the clickable area always
+//! agree.
 //!
-//! ## Kontrak koordinat, DPI, dan warna
+//! ## Coordinate, DPI, and color contract
 //!
-//! Semua koordinat dan ukuran di modul ini dalam **piksel logis**:
-//! asal `(0, 0)` di kiri-atas area gambar, X ke kanan, Y ke bawah.
-//! Core tidak pernah mengalikan koordinat dengan faktor DPI; renderer
-//! mengalikan seluruh geometri (termasuk `font_size`, ketebalan garis
-//! dan border, rounding, dan rect clip) dengan
-//! [`DrawData::pixels_per_point`] tepat satu kali, atau memasang
-//! transform skala yang setara. Koordinat boleh berada di luar area
-//! gambar (mis. window yang diseret keluar); backend memotongnya ke
-//! framebuffer lewat clip awal.
+//! All coordinates and sizes in this module are in **logical pixels**:
+//! origin `(0, 0)` at the top-left of the drawing area, X to the right, Y down.
+//! The core never multiplies coordinates by the DPI factor; the renderer
+//! multiplies all geometry (including `font_size`, line and border
+//! thickness, rounding, and clip rects) by
+//! [`DrawData::pixels_per_point`] exactly once, or installs an
+//! equivalent scale transform. Coordinates may lie outside the drawing
+//! area (e.g. a window dragged out); the backend clips them to the
+//! framebuffer via the initial clip.
 //!
-//! Warna adalah sRGB dengan alpha lurus; lihat [`Color`] dan dokumen
-//! kontrak lengkap `docs/backend-contract.md` di repository.
+//! Colors are sRGB with straight alpha; see [`Color`] and the full
+//! contract document `docs/backend-contract.md` in the repository.
 
 use crate::geometry::{Rect, Vec2};
 use crate::style::Color;
 
-/// Bentuk kursor mouse yang diminta core untuk frame ini.
+/// The mouse cursor shape the core requests for this frame.
 ///
-/// Core hanya *meminta*; backend platform yang menerapkannya ke
-/// kursor sistem (mis. `CursorIcon` winit). Permintaan disampaikan
-/// lewat [`DrawData::mouse_cursor`] dan berlaku sampai frame
-/// berikutnya menggantinya. Backend yang tidak mendukung suatu
-/// bentuk boleh jatuh ke kursor bawaan.
+/// The core only *requests*; the platform backend applies it to the
+/// system cursor (e.g. winit's `CursorIcon`). The request is conveyed
+/// via [`DrawData::mouse_cursor`] and applies until the next frame
+/// replaces it. A backend that does not support a particular shape
+/// may fall back to the default cursor.
 ///
-/// `#[non_exhaustive]`: bentuk baru dapat ditambahkan tanpa breaking
-/// change; backend wajib menyediakan lengan wildcard `_`.
+/// `#[non_exhaustive]`: new shapes may be added without a breaking
+/// change; backends must provide a wildcard `_` arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum MouseCursor {
-    /// Kursor panah bawaan.
+    /// The default arrow cursor.
     #[default]
     Default,
-    /// Kursor teks (I-beam) di atas field input teks.
+    /// Text cursor (I-beam) over a text input field.
     Text,
-    /// Panah dua arah horizontal (resize tepi kanan/kiri).
+    /// Horizontal double-headed arrow (right/left edge resize).
     ResizeHorizontal,
-    /// Panah dua arah vertikal (resize tepi bawah/atas).
+    /// Vertical double-headed arrow (bottom/top edge resize).
     ResizeVertical,
-    /// Panah dua arah diagonal (resize sudut kanan-bawah).
+    /// Diagonal double-headed arrow (bottom-right corner resize).
     ResizeDiagonal,
 }
 
-/// Satu perintah gambar primitif.
+/// A single primitive drawing command.
 ///
-/// `#[non_exhaustive]`: varian baru (mis. gambar/texture) dapat
-/// ditambahkan tanpa breaking change. Backend yang `match` enum ini
-/// **wajib** menyediakan lengan wildcard `_` dan mengabaikan perintah
-/// yang tidak dikenalnya, bukan panic.
+/// `#[non_exhaustive]`: new variants (e.g. images/textures) may be
+/// added without a breaking change. A backend that `match`es this enum
+/// **must** provide a wildcard `_` arm and ignore commands it does
+/// not recognize, rather than panic.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum DrawCommand {
-    /// Rect terisi warna, dengan sudut membulat sebesar `rounding`
-    /// (`0.0` = sudut siku). Border digambar bila `border_width > 0.0`.
+    /// A filled rect, with corners rounded by `rounding`
+    /// (`0.0` = square corners). The border is drawn if `border_width > 0.0`.
     ///
-    /// Semantik yang wajib dipenuhi backend:
+    /// Semantics the backend must honor:
     ///
-    /// - Isian dan border seluruhnya berada **di dalam** `rect`;
-    ///   border tidak memperluas rect (layout dan hit-test memakai
-    ///   `rect` apa adanya). Border adalah cincin di tepi dalam rect
-    ///   setebal `border_width`, mengikuti lengkung sudut.
-    /// - `rounding` adalah radius sudut, di-clamp backend ke
-    ///   `0.0..=min(lebar, tinggi) / 2`. Nilai negatif/NaN berarti `0.0`.
-    /// - `border_width` di-clamp backend ke `min(lebar, tinggi) / 2`;
-    ///   nilai tidak positif/NaN berarti tanpa border.
-    /// - Rect berukuran nol atau negatif tidak menggambar apa pun.
+    /// - The fill and border lie entirely **inside** `rect`;
+    ///   the border does not expand the rect (layout and hit-testing use
+    ///   `rect` as-is). The border is a ring along the rect's inner edge,
+    ///   `border_width` thick, following the corner rounding.
+    /// - `rounding` is the corner radius, clamped by the backend to
+    ///   `0.0..=min(width, height) / 2`. A negative/NaN value means `0.0`.
+    /// - `border_width` is clamped by the backend to `min(width, height) / 2`;
+    ///   a non-positive/NaN value means no border.
+    /// - A zero- or negative-sized rect draws nothing.
     Rect {
-        /// Area rect.
+        /// The rect area.
         rect: Rect,
-        /// Warna isian.
+        /// Fill color.
         color: Color,
-        /// Radius sudut membulat.
+        /// Corner rounding radius.
         rounding: f32,
-        /// Ketebalan border; `0.0` = tanpa border.
+        /// Border thickness; `0.0` = no border.
         border_width: f32,
-        /// Warna border (diabaikan bila `border_width == 0.0`).
+        /// Border color (ignored if `border_width == 0.0`).
         border_color: Color,
     },
-    /// Lingkaran terisi warna (mis. grab slider).
-    /// Radius negatif/NaN berarti tidak menggambar apa pun.
+    /// A filled circle (e.g. a slider grab).
+    /// A negative/NaN radius means nothing is drawn.
     Circle {
-        /// Titik tengah.
+        /// Center point.
         center: Vec2,
-        /// Jari-jari.
+        /// Radius.
         radius: f32,
-        /// Warna isian.
+        /// Fill color.
         color: Color,
     },
-    /// Garis lurus dari `from` ke `to`.
+    /// A straight line from `from` to `to`.
     ///
-    /// `width` adalah ketebalan tegak lurus arah garis, berpusat pada
-    /// segmen `from`–`to`. Ujungnya rata (*butt cap*): garis tidak
-    /// memanjang melewati titik ujungnya, dan segmen terpisah tidak
-    /// disambung (join) oleh backend. `width` tidak positif/NaN
-    /// berarti tidak menggambar apa pun.
+    /// `width` is the thickness perpendicular to the line direction, centered on
+    /// the `from`–`to` segment. The ends are flat (*butt cap*): the line does not
+    /// extend past its endpoints, and separate segments are not joined
+    /// by the backend. A non-positive/NaN `width`
+    /// means nothing is drawn.
     Line {
-        /// Titik awal.
+        /// Start point.
         from: Vec2,
-        /// Titik akhir.
+        /// End point.
         to: Vec2,
-        /// Warna garis.
+        /// Line color.
         color: Color,
-        /// Ketebalan garis.
+        /// Line thickness.
         width: f32,
     },
-    /// Teks satu baris pada posisi kiri-atas `pos`.
+    /// A single line of text at the top-left position `pos`.
     ///
-    /// `pos` adalah sudut kiri-atas **kotak baris** teks: `pos.x`
-    /// adalah titik awal advance (pena) karakter pertama, dan `pos.y`
-    /// adalah tepi atas kotak baris yang tingginya sama dengan hasil
-    /// pengukuran teks core (lihat [`crate::TextMeasurer`]). Backend
-    /// menempatkan baseline di dalam kotak itu menurut ascent font-nya,
-    /// sehingga teks yang digambar menempati kotak yang sama dengan
-    /// yang dialokasikan layout.
+    /// `pos` is the top-left corner of the text **line box**: `pos.x`
+    /// is the starting advance (pen) position of the first character, and `pos.y`
+    /// is the top edge of the line box whose height equals the core's text
+    /// measurement result (see [`crate::TextMeasurer`]). The backend
+    /// places the baseline inside that box according to its font's ascent,
+    /// so the drawn text occupies the same box
+    /// that layout allocated.
     ///
-    /// `font_size` adalah ukuran em dalam piksel logis. Backend
-    /// bertanggung jawab atas font sebenarnya (family/weight adalah
-    /// pilihan backend; core belum menentukan identitas font), shaping,
-    /// dan glyph yang hilang — teks tidak boleh membuat backend panic,
-    /// termasuk karakter kontrol/newline (core tidak memecah baris).
+    /// `font_size` is the em size in logical pixels. The backend is
+    /// responsible for the actual font (family/weight are the backend's
+    /// choice; the core does not yet specify font identity), shaping,
+    /// and missing glyphs — text must not make the backend panic,
+    /// including control characters/newlines (the core does not wrap lines).
     Text {
-        /// Sudut kiri-atas kotak baris teks.
+        /// Top-left corner of the text line box.
         pos: Vec2,
-        /// String yang digambar.
+        /// The string to draw.
         text: String,
-        /// Warna teks.
+        /// Text color.
         color: Color,
-        /// Ukuran em font yang diminta dalam piksel logis.
+        /// Requested font em size in logical pixels.
         font_size: f32,
     },
-    /// Mulai membatasi gambar berikutnya ke dalam `rect`.
+    /// Start confining subsequent drawing to `rect`.
     ///
-    /// `rect` adalah clip **efektif** yang sudah di-intersect core
-    /// dengan seluruh clip induknya; backend mengganti clip aktif
-    /// dengannya apa adanya (tanpa intersect tambahan) dan memulihkan
-    /// clip sebelumnya pada [`DrawCommand::PopClip`]. Lihat kontrak
-    /// clipping di dokumentasi modul.
+    /// `rect` is the **effective** clip, already intersected by the core
+    /// with all its parent clips; the backend replaces the active clip
+    /// with it as-is (no additional intersection) and restores the
+    /// previous clip on [`DrawCommand::PopClip`]. See the clipping
+    /// contract in the module documentation.
     PushClip {
-        /// Area clip efektif.
+        /// The effective clip area.
         rect: Rect,
     },
-    /// Akhiri clipping terakhir yang dibuka [`DrawCommand::PushClip`],
-    /// memulihkan clip efektif sebelumnya.
+    /// End the most recent clipping opened by [`DrawCommand::PushClip`],
+    /// restoring the previous effective clip.
     PopClip,
 }
 
-/// Daftar draw command satu frame, dalam urutan gambar.
+/// The draw command list for one frame, in drawing order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DrawList {
     commands: Vec<DrawCommand>,
 }
 
 impl DrawList {
-    /// Draw list kosong.
+    /// An empty draw list.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Menambahkan satu perintah ke akhir daftar.
+    /// Append one command to the end of the list.
     pub fn push(&mut self, command: DrawCommand) {
         self.commands.push(command);
     }
 
-    /// Semua perintah, dalam urutan gambar.
+    /// All commands, in drawing order.
     pub fn commands(&self) -> &[DrawCommand] {
         &self.commands
     }
 
-    /// Jumlah perintah.
+    /// Number of commands.
     pub fn len(&self) -> usize {
         self.commands.len()
     }
 
-    /// Apakah daftar kosong.
+    /// Whether the list is empty.
     pub fn is_empty(&self) -> bool {
         self.commands.is_empty()
     }
 
-    /// Mengosongkan daftar (dipakai ulang antar-frame).
+    /// Clear the list (reused across frames).
     pub fn clear(&mut self) {
         self.commands.clear();
     }
 
-    /// Ringkasan jumlah perintah per jenis, berguna untuk contoh
-    /// headless dan debugging backend.
+    /// A summary of command counts per kind, useful for the headless
+    /// example and for debugging backends.
     pub fn summary(&self) -> DrawSummary {
         let mut summary = DrawSummary::default();
         for command in &self.commands {
@@ -236,25 +236,25 @@ impl IntoIterator for DrawList {
     }
 }
 
-/// Hitungan perintah per jenis dari [`DrawList::summary`].
+/// Per-kind command counts from [`DrawList::summary`].
 ///
-/// `#[non_exhaustive]`: field hitungan baru dapat ditambahkan mengikuti
-/// varian [`DrawCommand`] baru. Baca field yang Anda butuhkan; jangan
-/// mengonstruksi struct ini dengan literal di luar crate ini.
+/// `#[non_exhaustive]`: new count fields may be added alongside new
+/// [`DrawCommand`] variants. Read the fields you need; do not
+/// construct this struct with a literal outside this crate.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DrawSummary {
-    /// Jumlah rect.
+    /// Number of rects.
     pub rects: usize,
-    /// Jumlah lingkaran.
+    /// Number of circles.
     pub circles: usize,
-    /// Jumlah garis.
+    /// Number of lines.
     pub lines: usize,
-    /// Jumlah teks.
+    /// Number of texts.
     pub texts: usize,
-    /// Jumlah `PushClip`.
+    /// Number of `PushClip`s.
     pub push_clips: usize,
-    /// Jumlah `PopClip`.
+    /// Number of `PopClip`s.
     pub pop_clips: usize,
 }
 
@@ -268,47 +268,47 @@ impl std::fmt::Display for DrawSummary {
     }
 }
 
-/// Hasil akhir satu frame dari [`crate::FoxGui::end_frame`],
-/// siap diserahkan ke backend renderer.
+/// The final result of one frame from [`crate::FoxGui::end_frame`],
+/// ready to hand to the renderer backend.
 ///
-/// `#[non_exhaustive]`: field baru dapat ditambahkan tanpa breaking
-/// change. `DrawData` hanya diproduksi core; backend membacanya.
+/// `#[non_exhaustive]`: new fields may be added without a breaking
+/// change. `DrawData` is only produced by the core; backends read it.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct DrawData {
-    /// Daftar perintah gambar frame ini, dalam urutan gambar
-    /// (painter's order: belakangan di atas). Backend tidak boleh
-    /// mengurutkan ulang perintah dengan cara yang mengubah hasil,
-    /// termasuk melintasi perubahan clip.
+    /// This frame's drawing commands, in drawing order
+    /// (painter's order: later on top). The backend must not
+    /// reorder commands in a way that changes the result,
+    /// including across clip changes.
     pub draw_list: DrawList,
-    /// Ukuran area gambar frame ini dalam piksel logis
-    /// (dari [`crate::Input::window_size`]).
+    /// This frame's drawing area size in logical pixels
+    /// (from [`crate::Input::window_size`]).
     pub window_size: Vec2,
-    /// Faktor skala DPI frame ini (dari
-    /// [`crate::Input::pixels_per_point`], sudah disanitasi core):
-    /// piksel fisik per piksel logis. Renderer mengalikan seluruh
-    /// geometri logis dengan nilai ini tepat satu kali untuk
-    /// mendapatkan piksel fisik framebuffer.
+    /// This frame's DPI scale factor (from
+    /// [`crate::Input::pixels_per_point`], already sanitized by the core):
+    /// physical pixels per logical pixel. The renderer multiplies all
+    /// logical geometry by this value exactly once to
+    /// obtain framebuffer physical pixels.
     pub pixels_per_point: f32,
-    /// Bentuk kursor mouse yang diminta core frame ini (mis. panah
-    /// resize di tepi window, I-beam di atas input teks). Backend
-    /// platform menerapkannya setelah `end_frame`; lihat
+    /// The mouse cursor shape the core requests this frame (e.g. a resize
+    /// arrow at a window edge, an I-beam over text input). The platform
+    /// backend applies it after `end_frame`; see
     /// [`MouseCursor`].
     pub mouse_cursor: MouseCursor,
 }
 
 impl DrawData {
-    /// Semua perintah gambar, dalam urutan gambar.
+    /// All drawing commands, in drawing order.
     pub fn commands(&self) -> &[DrawCommand] {
         self.draw_list.commands()
     }
 
-    /// Jumlah perintah gambar.
+    /// Number of drawing commands.
     pub fn len(&self) -> usize {
         self.draw_list.len()
     }
 
-    /// Apakah tidak ada yang perlu digambar.
+    /// Whether there is nothing to draw.
     pub fn is_empty(&self) -> bool {
         self.draw_list.is_empty()
     }

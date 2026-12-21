@@ -1,22 +1,24 @@
 # FoxGui
 
-Library GUI *immediate-mode* yang bersih, modular, dan ramah manusia untuk
-Rust — terinspirasi oleh konsep immediate-mode GUI secara umum, dengan
-desain API orisinal FoxGui.
+**English** | [Bahasa Indonesia](README.id.md)
 
-> **Status: MVP + prototipe backend (v0.1.0).** Core GUI berfungsi
-> penuh dan teruji, dan backend resmi pertama
-> (`foxgui-backend-wgpu`, wgpu + winit) sudah dapat membuka window
-> sungguhan dengan widget interaktif. Core tetap terpisah total dari
-> backend: outputnya *draw list* yang dapat digambar backend pilihan
-> Anda, dan contoh headless-nya mencetak draw command.
+A clean, modular, human-friendly *immediate-mode* GUI library for
+Rust — inspired by the general immediate-mode GUI concept, with an
+original FoxGui API design.
 
-## Ide dasar
+> **Status: MVP + backend prototype (v0.1.0).** The GUI core is
+> fully functional and tested, and the first official backend
+> (`foxgui-backend-wgpu`, wgpu + winit) can open a real window with
+> interactive widgets. The core stays completely separate from any
+> backend: its output is a *draw list* your chosen backend draws,
+> and the headless examples print the draw commands.
 
-Tidak ada pohon widget yang disimpan library. Setiap frame, aplikasi
-mendeskripsikan ulang UI-nya dan langsung bereaksi terhadap hasil
-interaksi widget. Nilai widget (bool, angka, string) tetap dimiliki
-aplikasi Anda.
+## The basic idea
+
+There is no widget tree stored by the library. Every frame, the
+application redescribes its UI and reacts immediately to widget
+interaction results. Widget values (bool, numbers, strings) stay
+owned by your application.
 
 ```rust
 use foxgui::{FoxGui, Input};
@@ -24,12 +26,14 @@ use foxgui::{FoxGui, Input};
 let mut gui = FoxGui::new();
 let mut enabled = true;
 
-// `input` biasanya datang dari backend platform (winit, SDL, ...).
-// Di sini kita memakai input kosong agar contoh dapat berjalan headless.
+// `input` normally comes from a platform backend (winit, SDL, ...).
+// Here we use empty input so the example runs headless.
 let input = Input::default();
 gui.begin_frame(input);
 
-if gui.window("Demo Window").begin() {
+// The closure `show(...)` form is FoxGui's primary window style:
+// it is impossible to forget to close the window.
+gui.window("Demo Window").show(|gui| {
     gui.label("Hello from FoxGui!");
 
     if gui.button("Click Me").clicked() {
@@ -37,116 +41,125 @@ if gui.window("Demo Window").begin() {
     }
 
     gui.checkbox("Enabled", &mut enabled);
+});
 
-    gui.window_end();
-}
-
-// Draw list diserahkan ke backend renderer pilihan Anda.
+// The draw list goes to your renderer backend.
 let draw_data = gui.end_frame();
 assert!(!draw_data.is_empty());
 ```
 
-Contoh di atas identik dengan doctest di `src/lib.rs`, sehingga selalu
-terverifikasi dapat dikompilasi dan dijalankan oleh `cargo test`.
+The example above is identical to the main doctest in
+`crates/foxgui/src/lib.rs`, so `cargo test` always verifies that it
+compiles and runs. The `begin()`/`window_end()` pair remains fully
+supported as an alternative style for control flow that does not
+fit a closure, and is also a doctest in the same file.
 
-## Fitur MVP
+## Features
 
-- **Frame lifecycle** — `begin_frame(input)` → bangun UI → `end_frame()`
-  menghasilkan `DrawData`.
-- **Input dasar** — posisi mouse, tombol mouse (ditekan/dilepas/ditahan),
-  keyboard, teks yang diketik, scroll, delta time, ukuran window.
-  Diterjemahkan backend platform ke struct `Input`; core tidak bergantung
-  pada winit/SDL/dll.
-- **Widget** — `label`, `button`, `checkbox`, `slider` (+ `slider_int`),
-  `text_input` (fokus klik, ketik, Backspace/Delete, kursor, Home/End),
-  `separator`, dan `window` (title bar dapat diseret, collapse lewat
-  chevron/klik ganda, resize tepi/sudut, clipping konten, scrollbar
-  vertikal + scroll roda mouse ter-clamp ke batas konten). Klik label
-  checkbox men-toggle, klik label `text_input` memberi fokus, dan klik
-  label slider hanya memberi fokus — nilai hanya berubah bila seretan
-  dimulai di track.
-- **Layout** — vertikal secara bawaan, `gui.horizontal(|gui| { ... })`
-  untuk berdampingan, spacing, padding, dan posisi kursor yang dapat
-  diatur manual.
-- **Sistem ID** — hash deterministik dari label + ID stack
-  (`push_id`/`pop_id`), termasuk pemisah `##` untuk membedakan teks
-  tampilan dari identitas: `"Simpan##a"` dan `"Simpan##b"` tampil sama
-  tetapi widget berbeda.
-- **State internal** — widget hover/aktif/fokus, posisi kursor teks, dan
-  posisi window, semuanya per-instance `FoxGui` (tanpa global state).
-  Widget aktif/fokus yang hilang dari frame berikutnya (UI kondisional)
-  dibersihkan otomatis, dan state persisten widget/window yang lama
-  tidak terlihat dibuang agar tidak membocorkan memori.
-- **Oklusi window** — window teratas di bawah mouse memenangkan klik dan
-  scroll; klik di badan window tidak tembus ke aplikasi
-  (`wants_mouse_input()`), dan widget di bawah window tidak menerima
-  interaksi. Gating memakai susunan window frame sebelumnya, jadi ada
-  jeda satu frame untuk window yang baru muncul/berpindah.
-- **Draw command** — rect (termasuk sudut membulat dan border), lingkaran,
-  garis, teks, dan clipping (`PushClip`/`PopClip`) dalam urutan gambar.
-  `PushClip` membawa clip efektif yang sudah di-intersect core dengan
-  clip induknya, sama dengan yang dipakai hit-test.
-- **Style** — warna RGBA, ukuran font, spacing, padding, rounding, border;
-  dapat diubah kapan saja lewat `gui.style_mut()`.
-- **Response** — setiap widget mengembalikan `Response` dengan
-  `clicked()`, `hovered()`, `changed()`, `focused()`, dan `rect()`.
+- **Frame lifecycle** — `begin_frame(input)` → build UI →
+  `end_frame()` produces `DrawData`.
+- **Basic input** — mouse position, mouse buttons
+  (pressed/released/held), keyboard, typed text, scroll, delta
+  time, window size. A platform backend translates events into the
+  `Input` struct; the core does not depend on winit/SDL/etc.
+- **Widgets** — `label`, `button`, `checkbox`, `slider` (plus
+  `slider_int`), `text_input` (click to focus, typing,
+  Backspace/Delete, cursor, Home/End), `separator`, and `window`
+  (draggable title bar, collapse via chevron/double-click,
+  edge/corner resize, content clipping, vertical scrollbar plus
+  mouse-wheel scrolling clamped to the content bounds). Clicking a
+  checkbox label toggles it, clicking a text-input label focuses
+  it, and clicking a slider label only focuses it — the value
+  changes only when a drag starts on the track.
+- **Layout** — vertical by default, `gui.horizontal(|gui| { ... })`
+  for side-by-side, spacing, padding, and a manually settable
+  layout cursor.
+- **ID system** — deterministic hash of the label plus an ID stack
+  (`push_id`/`pop_id`), including the `##` separator that splits
+  display text from identity: `"Save##a"` and `"Save##b"` look the
+  same but are different widgets.
+- **Internal state** — hovered/active/focused widgets, text cursor
+  positions, and window positions, all per `FoxGui` instance (no
+  global state). Active/focused widgets that disappear next frame
+  (conditional UI) are cleaned up automatically, and persistent
+  state for long-unseen widgets/windows is dropped so it does not
+  leak memory.
+- **Window occlusion** — the topmost window under the mouse wins
+  clicks and scroll; clicks on a window body do not fall through
+  to the application (`wants_mouse_input()`), and widgets under a
+  window receive no interaction. Gating uses the previous frame's
+  window arrangement, so there is a one-frame lag for windows that
+  just appeared or moved.
+- **Draw commands** — rects (including rounded corners and
+  borders), circles, lines, text, and clipping
+  (`PushClip`/`PopClip`) in painter's order. `PushClip` carries
+  the effective clip already intersected by the core with its
+  parent, the same clip used for hit-testing.
+- **Style** — RGBA colors, font size, spacing, padding, rounding,
+  borders; changeable any time via `gui.style_mut()`.
+- **Response** — every widget returns a `Response` with
+  `clicked()`, `hovered()`, `changed()`, `focused()`, and
+  `rect()`.
 
-## Prinsip desain
+## Design principles
 
-- KISS dan separation of concerns: data UI, input, layout, draw command,
-  dan rendering dipisah tegas.
-- Core **tanpa dependensi eksternal sama sekali**, tanpa `unsafe`
-  (`#![forbid(unsafe_code)]`), dan tanpa global state.
-- API publik seminimal mungkin tetapi ekspresif, idiomatis Rust
-  (ownership dan borrowing, builder yang dikonsumsi, closure layout).
-- Readability di atas optimasi prematur.
+- KISS and separation of concerns: UI data, input, layout, draw
+  commands, and rendering are strictly separated.
+- The core has **no external dependencies at all**, no `unsafe`
+  (`#![forbid(unsafe_code)]`), and no global state.
+- The public API is as small as possible while staying expressive,
+  and idiomatic Rust (ownership and borrowing, consuming builders,
+  layout closures).
+- Readability over premature optimization.
 
-## Struktur repository
+## Repository structure
 
-FoxGui adalah Cargo workspace dengan dua crate:
+FoxGui is a Cargo workspace with two crates:
 
-- **`crates/foxgui`** — core: layout, interaksi, state, draw list.
-  **Nol dependensi eksternal**, tanpa `unsafe`, tanpa global state.
-- **`crates/foxgui-backend-wgpu`** — backend resmi pertama: renderer
-  wgpu untuk `DrawData` (bentuk + teks glyphon/font sistem) dan
-  integrasi winit yang menerjemahkan event menjadi `Input`, mengikuti
-  kontrak persis di
-  [`docs/backend-contract.md`](docs/backend-contract.md).
+- **`crates/foxgui`** — the core: layout, interaction, state, draw
+  list. **Zero external dependencies**, no `unsafe`, no global
+  state.
+- **`crates/foxgui-backend-wgpu`** — the first official backend: a
+  wgpu renderer for `DrawData` (shapes + glyphon/system-font text)
+  and winit integration translating events into `Input`,
+  following the exact contract in
+  [`docs/backend-contract.md`](docs/backend-contract.md)
+  (in Indonesian).
 
 ```text
 foxgui/
-├── Cargo.toml              # workspace (versi dependensi bersama)
-├── README.md  LICENSE  CONTRIBUTING.md  CHANGELOG.md
+├── Cargo.toml              # workspace (shared dependency versions)
+├── README.md  README.id.md  LICENSE  CONTRIBUTING.md  CHANGELOG.md
 ├── docs/
 │   ├── architecture.md
-│   ├── backend-contract.md # kontrak persis untuk penulis backend
+│   ├── backend-contract.md # exact contract for backend authors
 │   └── review-arsitektur-api.md
 └── crates/
-    ├── foxgui/             # core, nol dependensi
+    ├── foxgui/             # core, zero dependencies
     │   ├── src/            # context, input, layout, draw, widgets, ...
-    │   ├── examples/       # contoh headless (hello_world, demo, ...)
-    │   └── tests/          # integration test simulasi frame
+    │   ├── examples/       # headless examples (hello_world, demo, ...)
+    │   └── tests/          # frame-simulation integration tests
     └── foxgui-backend-wgpu/
-        ├── src/            # app, platform, renderer, text (measurer asli)
+        ├── src/            # app, platform, renderer, text (real measurer)
         └── examples/
-            └── demo_window.rs  # window sungguhan, widget interaktif
+            └── demo_window.rs  # a real window, interactive widgets
 ```
 
-Alasan keputusan arsitekturnya ada di
-[`docs/architecture.md`](docs/architecture.md).
+The reasoning behind the architecture is in
+[`docs/architecture.md`](docs/architecture.md) (in Indonesian).
 
-## Mencoba
+## Trying it
 
-Membutuhkan Rust stable. Core saja MSRV 1.70; backend wgpu
-membutuhkan Rust >= 1.87 (syarat wgpu 30).
+Requires stable Rust. The core alone has MSRV 1.70; the wgpu
+backend needs Rust >= 1.87 (a wgpu 30 requirement).
 
-Demo window sungguhan (wgpu + winit):
+Real window demo (wgpu + winit):
 
 ```bash
 cargo run -p foxgui-backend-wgpu --example demo_window
 ```
 
-Contoh headless core (tanpa window/GPU) dan test:
+Headless core examples (no window/GPU) and tests:
 
 ```bash
 cargo run -p foxgui --example hello_world
@@ -155,34 +168,39 @@ cargo run -p foxgui --example demo
 cargo test --workspace
 ```
 
-## Keterbatasan MVP & langkah berikutnya
+## Limitations & next steps
 
-- **Backend masih prototipe.** Satu window, redraw berkelanjutan
-  dibatasi vsync, tanpa MSAA.
-- **Teks memakai metrik font asli (Tahap 3).** Backend wgpu
-  menggambar teks dengan glyphon/cosmic-text (font sistem, atlas
-  internal glyphon) dan runner otomatis memasang
-  `CosmicTextMeasurer` yang berbagi satu `FontSystem` yang sama
-  dengan renderer, jadi lebar yang diukur layout sama dengan lebar
-  yang digambar; hasil ukur di-cache per teks+ukuran. Keluarga font
-  dapat dipilih lewat `AppConfig::font_family`. Bila mesin tidak
-  punya font sistem, pengukuran jatuh ke aproksimasi deterministik
-  core (`ApproxTextMeasurer`, tetap bawaan core tanpa backend) dan
-  teks mungkin tidak tergambar — tidak ada font yang dibundel.
-- **Kontrak backend sudah dikunci** (koordinat/DPI, warna sRGB,
-  semantik draw command, guard lifecycle, pengukuran teks) di
-  [`docs/backend-contract.md`](docs/backend-contract.md) dan
-  diimplementasikan backend wgpu + winit.
-- Input teks satu baris tanpa seleksi, clipboard, atau IME.
-- Belum ada: close window, menu, tabel, docking, multi-line text, dan
-  aksesibilitas. Segmentasi grapheme kursor teks juga belum diputuskan
-  (kursor masih bergerak per karakter Unicode scalar).
+- **The backend is still a prototype.** One window, continuous
+  redraw bounded by vsync, no MSAA.
+- **Text uses real font metrics.** The wgpu backend draws text
+  with glyphon/cosmic-text (system fonts, glyphon's internal
+  atlas) and the runner automatically installs a
+  `CosmicTextMeasurer` sharing one `FontSystem` with the renderer,
+  so the width layout measures is the width drawn; measurements
+  are cached per text+size. The font family can be chosen via
+  `AppConfig::font_family`. If the machine has no system fonts,
+  measurement falls back to the core's deterministic approximation
+  (`ApproxTextMeasurer`, still the core default without a backend)
+  and text may not draw — no font is bundled.
+- **The backend contract is locked** (coordinates/DPI, sRGB
+  colors, draw-command semantics, lifecycle guards, text
+  measurement) in
+  [`docs/backend-contract.md`](docs/backend-contract.md) and
+  implemented by the wgpu + winit backend.
+- Single-line text input without selection, clipboard, or IME.
+  The cursor moves and deletes by grapheme cluster (combining
+  accents, ZWJ emoji, flags, skin tones, keycaps, CRLF) using a
+  small home-grown segmentation in the core — a practical subset
+  of UAX #29, not a full implementation, so the core stays
+  dependency-free.
+- Not yet: window close, menus, tables, docking, multi-line text,
+  and accessibility.
 
-## Berkontribusi
+## Contributing
 
-Lihat [CONTRIBUTING.md](CONTRIBUTING.md). Semua kontributor diharapkan
-mengikuti [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). All contributors are
+expected to follow the [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-## Lisensi
+## License
 
-MIT — lihat [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

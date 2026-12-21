@@ -1,57 +1,57 @@
-//! State internal GUI yang bertahan antar-frame.
+//! Internal GUI state that persists across frames.
 //!
-//! Dalam immediate-mode GUI, *nilai* widget (bool checkbox, angka slider,
-//! string input) dimiliki aplikasi. Yang disimpan library hanyalah state
-//! interaksi yang tidak dimiliki aplikasi: widget mana yang sedang
-//! di-hover/ditekan/fokus, posisi kursor teks, dan posisi window yang
-//! digeser pengguna.
+//! In an immediate-mode GUI, widget *values* (checkbox bools, slider numbers,
+//! input strings) are owned by the application. The library only stores
+//! interaction state the application does not own: which widget is being
+//! hovered/pressed/focused, text cursor positions, and the positions of
+//! windows the user has moved.
 //!
-//! ## Umur state: last-seen frame
+//! ## State lifetime: last-seen frame
 //!
-//! Setiap widget interaktif mencatat frame terakhir ia terlihat
-//! (`last_seen`). Di akhir frame, `active`/`focused` yang widgetnya
-//! tidak terlihat pada frame itu dibersihkan — UI kondisional (widget
-//! yang hilang saat ditekan/fokus) tidak boleh membuat interaksi macet
-//! selamanya. State persisten per-widget (posisi/scroll window, kursor
-//! teks) dipertahankan selama [`STATE_RETENTION_FRAMES`] frame setelah
-//! terakhir terlihat, agar window yang disembunyikan sebentar mengingat
-//! posisinya, lalu dibersihkan agar label dinamis tidak membocorkan
-//! memori sepanjang umur aplikasi.
+//! Every interactive widget records the last frame it was seen
+//! (`last_seen`). At the end of a frame, `active`/`focused` entries whose
+//! widget was not seen on that frame are cleared — conditional UI (a widget
+//! that disappears while pressed/focused) must not leave interaction stuck
+//! forever. Per-widget persistent state (window position/scroll, text
+//! cursor) is retained for [`STATE_RETENTION_FRAMES`] frames after it was
+//! last seen, so a briefly hidden window remembers its position, then
+//! cleared so dynamic labels do not leak memory over the
+//! application's lifetime.
 
 use std::collections::HashMap;
 
 use crate::geometry::{Rect, Vec2};
 use crate::id::Id;
 
-/// Berapa frame state persisten widget/window dipertahankan setelah
-/// terakhir terlihat, sebelum dibersihkan di `end_frame`.
-/// 3600 frame ≈ 60 detik pada 60 fps.
+/// How many frames persistent widget/window state is retained after it
+/// was last seen, before being cleared in `end_frame`.
+/// 3600 frames ≈ 60 seconds at 60 fps.
 pub(crate) const STATE_RETENTION_FRAMES: u64 = 3600;
 
-/// State persisten satu window.
+/// Persistent state of one window.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WindowState {
     pub pos: Vec2,
-    /// Ukuran hasil resize pengguna (atau ukuran awal).
+    /// Size resulting from user resizing (or the initial size).
     pub size: Vec2,
     pub scroll_y: f32,
-    /// Apakah konten disembunyikan (hanya title bar yang tampil).
+    /// Whether the content is hidden (only the title bar is shown).
     pub collapsed: bool,
-    /// Tinggi konten terukur frame terakhir window terbuka penuh,
-    /// termasuk padding atas+bawah. Dasar batas scroll dan
-    /// geometri scrollbar frame berikutnya.
+    /// Measured content height from the last frame the window was fully open,
+    /// including top+bottom padding. Basis for the scroll limit and
+    /// the next frame's scrollbar geometry.
     pub content_height: f32,
 }
 
-/// Lebar track scrollbar vertikal window.
+/// Width of a window's vertical scrollbar track.
 pub(crate) const SCROLLBAR_WIDTH: f32 = 12.0;
-/// Tinggi minimum thumb scrollbar.
+/// Minimum scrollbar thumb height.
 const SCROLLBAR_MIN_THUMB: f32 = 24.0;
 
-/// Geometri track/thumb scrollbar untuk scroll tertentu.
-/// `rect` adalah rect window yang tampil, `content_height` tinggi
-/// konten terukur (termasuk padding), `viewport_height` tinggi area
-/// konten yang terlihat.
+/// Scrollbar track/thumb geometry for a given scroll offset.
+/// `rect` is the visible window rect, `content_height` the measured
+/// content height (including padding), `viewport_height` the height of
+/// the visible content area.
 pub(crate) fn scrollbar_geom(
     rect: Rect,
     title_height: f32,
@@ -86,73 +86,73 @@ pub(crate) fn scrollbar_geom(
     ScrollbarGeom { track, thumb }
 }
 
-/// Geometri scrollbar vertikal satu window pada frame aktif.
+/// Vertical scrollbar geometry of one window on the active frame.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScrollbarGeom {
     pub track: Rect,
     pub thumb: Rect,
 }
 
-/// Window yang sedang terbuka pada frame aktif. Disimpan sebagai stack
-/// agar `window_end` (dan penutupan otomatis di `end_frame`) tahu
-/// geometri, status collapse, dan scrollbar yang harus difinalisasi.
+/// A window currently open on the active frame. Stored as a stack
+/// so `window_end` (and automatic closing in `end_frame`) knows the
+/// geometry, collapse status, and scrollbar to finalize.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WindowFrame {
     pub id: Id,
-    /// Rect yang benar-benar tampil (tinggi = title bar saat collapsed).
+    /// The rect actually shown (height = title bar when collapsed).
     pub rect: Rect,
     pub title_height: f32,
     pub collapsed: bool,
-    /// Window ini berada di dalam window collapsed: tidak digambar,
-    /// tidak interaktif, tetapi begin/end tetap seimbang.
+    /// This window is inside a collapsed window: not drawn,
+    /// not interactive, but begin/end remain balanced.
     pub suppressed: bool,
-    /// Padding konten saat window dimulai.
+    /// Content padding when the window started.
     pub padding: Vec2,
-    /// Scroll yang dipakai frame ini.
+    /// Scroll offset used this frame.
     pub scroll_y: f32,
-    /// Scrollbar yang perlu digambar di akhir window, bila ada.
+    /// Scrollbar to draw at the end of the window, if any.
     pub scrollbar: Option<ScrollbarGeom>,
-    /// Scrollbar sedang di-hover/diseret (untuk warna thumb).
+    /// Scrollbar is hovered/dragged (for the thumb color).
     pub scrollbar_hot: bool,
     pub scrollbar_active: bool,
 }
 
-/// Seluruh state internal [`crate::FoxGui`]. Tidak ada global state:
-/// setiap instance `FoxGui` memiliki `GuiState`-nya sendiri.
+/// All internal [`crate::FoxGui`] state. There is no global state:
+/// each `FoxGui` instance has its own `GuiState`.
 #[derive(Debug, Default)]
 pub(crate) struct GuiState {
-    /// Widget di bawah mouse pada frame ini.
+    /// The widget under the mouse on this frame.
     pub hot: Option<Id>,
-    /// Widget yang sedang ditekan/diseret (mouse ditahan).
+    /// The widget being pressed/dragged (mouse held down).
     pub active: Option<Id>,
-    /// Widget yang memegang fokus keyboard.
+    /// The widget holding keyboard focus.
     pub focused: Option<Id>,
-    /// Posisi kursor (indeks byte) per input teks.
+    /// Cursor position (byte index) per text input.
     pub text_cursors: HashMap<Id, usize>,
-    /// Posisi dan scroll per window.
+    /// Position and scroll per window.
     pub windows: HashMap<Id, WindowState>,
-    /// Offset drag saat title bar window mulai diseret
-    /// (posisi mouse relatif terhadap sudut window).
+    /// Drag offset when a window title bar starts being dragged
+    /// (mouse position relative to the window corner).
     pub window_drag_offset: Option<Vec2>,
-    /// Drag resize yang sedang berjalan:
-    /// (id zona resize, posisi mouse awal, ukuran window awal,
-    /// ubah lebar, ubah tinggi).
+    /// Resize drag in progress:
+    /// (resize zone id, initial mouse position, initial window size,
+    /// change width, change height).
     pub window_resize_drag: Option<(Id, Vec2, Vec2, bool, bool)>,
-    /// Drag thumb scrollbar yang sedang berjalan:
-    /// (id scrollbar, offset mouse dari tepi atas thumb).
+    /// Scrollbar thumb drag in progress:
+    /// (scrollbar id, mouse offset from the thumb's top edge).
     pub scrollbar_drag: Option<(Id, f32)>,
-    /// Tekanan title bar terakhir untuk deteksi klik ganda collapse:
-    /// (id window, waktu elapsed, posisi mouse).
+    /// Last title bar press, for collapse double-click detection:
+    /// (window id, elapsed time, mouse position).
     pub last_title_press: Option<(Id, f32, Vec2)>,
-    /// Slider yang drag-nya dimulai di atas track (bukan labelnya).
-    /// Hanya slider ini yang nilainya mengikuti mouse.
+    /// The slider whose drag started on the track (not its label).
+    /// Only this slider's value follows the mouse.
     pub slider_drag_id: Option<Id>,
-    /// Frame terakhir setiap widget interaktif terlihat.
+    /// Last frame each interactive widget was seen.
     pub last_seen: HashMap<Id, u64>,
 }
 
 impl GuiState {
-    /// Mencatat bahwa widget `id` terlihat pada frame `frame`.
+    /// Record that widget `id` was seen on frame `frame`.
     pub fn mark_seen(&mut self, id: Id, frame: u64) {
         self.last_seen.insert(id, frame);
     }
@@ -161,15 +161,15 @@ impl GuiState {
         self.last_seen.get(&id) == Some(&frame)
     }
 
-    /// Membersihkan `active`/`focused` yang widgetnya tidak terlihat
-    /// pada frame `frame` (baru saja berakhir), dan membuang state
-    /// persisten yang sudah melewati masa retensi.
+    /// Clear `active`/`focused` entries whose widget was not seen
+    /// on frame `frame` (just ended), and discard persistent state
+    /// that has passed its retention period.
     pub fn end_frame_cleanup(&mut self, frame: u64) {
         if let Some(active) = self.active {
             if !self.seen_in(active, frame) {
                 self.active = None;
-                // Drag window yang widgetnya hilang ikut dibatalkan,
-                // agar offset lama tidak menempel ke drag berikutnya.
+                // A window drag whose widget disappeared is cancelled too,
+                // so a stale offset does not stick to the next drag.
                 self.window_drag_offset = None;
                 self.window_resize_drag = None;
                 self.scrollbar_drag = None;
@@ -214,7 +214,7 @@ mod tests {
         state.mark_seen(button, 1);
         state.mark_seen(field, 1);
 
-        // Frame 2: keduanya hilang.
+        // Frame 2: both are gone.
         state.end_frame_cleanup(2);
         assert_eq!(state.active, None);
         assert_eq!(state.focused, None);
@@ -250,12 +250,12 @@ mod tests {
         state.text_cursors.insert(window, 3);
         state.mark_seen(window, 1);
 
-        // Masih dalam masa retensi: dipertahankan.
+        // Still within the retention period: kept.
         state.end_frame_cleanup(1 + STATE_RETENTION_FRAMES);
         assert!(state.windows.contains_key(&window));
         assert!(state.text_cursors.contains_key(&window));
 
-        // Lewat masa retensi: dibersihkan, termasuk catatan last-seen.
+        // Past the retention period: cleared, including the last-seen record.
         state.end_frame_cleanup(2 + STATE_RETENTION_FRAMES);
         assert!(!state.windows.contains_key(&window));
         assert!(!state.text_cursors.contains_key(&window));

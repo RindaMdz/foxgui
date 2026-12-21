@@ -1,26 +1,30 @@
-//! Widget input teks satu baris sederhana.
+//! Simple single-line text input widget.
 //!
-//! Klik field **atau labelnya** untuk fokus (klik label tidak
-//! mengubah isi maupun posisi kursor), ketik untuk menyisipkan
-//! karakter di kursor,
-//! Backspace/Delete menghapus, panah kiri/kanan serta Home/End
-//! menggerakkan kursor, Enter/Escape melepas fokus. Seleksi teks,
-//! clipboard, dan IME belum didukung pada MVP.
+//! Click the field **or its label** to focus (clicking the label
+//! changes neither the contents nor the cursor); clicking inside
+//! the field places the cursor at the nearest grapheme-cluster
+//! boundary. Typing inserts at the cursor, Backspace/Delete remove
+//! a whole cluster, Left/Right move by cluster, Home/End jump to
+//! the ends, and Enter/Escape release focus. Text selection,
+//! clipboard, and IME are not supported yet.
 
 use crate::context::FoxGui;
 use crate::draw::{DrawCommand, MouseCursor};
 use crate::geometry::{Rect, Vec2};
+use crate::grapheme;
 use crate::id::split_label;
 use crate::input::{Key, MouseButton};
 use crate::response::Response;
 
-/// Lebar field yang diinginkan sebelum dibatasi ruang tersedia.
+/// Preferred field width before available space limits it.
 const PREFERRED_FIELD_WIDTH: f32 = 200.0;
 
 impl FoxGui {
-    /// Menampilkan input teks satu baris yang mengikat `text` milik aplikasi.
+    /// Shows a single-line text input bound to the application's `text`.
     ///
-    /// [`Response::changed`] diset pada frame ketika isi teks berubah.
+    /// [`Response::changed`] is set on the frame the contents change.
+    /// The cursor moves and deletes by grapheme cluster (see the
+    /// crate-internal segmentation module for the covered subset).
     pub fn text_input(&mut self, label: &str, text: &mut String) -> Response {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);
@@ -37,9 +41,9 @@ impl FoxGui {
         let field = Rect::new(rect.min, Vec2::new(field_width, rect.height()));
         let id = self.make_id(label);
 
-        // Klik di luar field DAN labelnya melepas fokus field ini.
-        // Klik pada label memberi fokus lewat `interact` di bawah
-        // tanpa mengubah teks/kursor (S6).
+        // Clicking outside both the field and its label releases
+        // focus. Clicking the label focuses via `interact` below
+        // without changing text or cursor (S6).
         if self.input().is_mouse_pressed(MouseButton::Left)
             && !rect.contains(self.input().mouse_pos)
             && self.is_focused(id)
@@ -52,13 +56,37 @@ impl FoxGui {
             self.request_cursor(MouseCursor::Text);
         }
         if self.is_suppressed() {
-            // Di dalam window collapsed: tidak mengedit, tidak
-            // menggambar (draw juga ter-suppress di context).
+            // Inside a collapsed window: no editing, no drawing
+            // (drawing is suppressed in the context too).
             response.set_focused(false);
             return response;
         }
         let focused = self.is_focused(id);
         response.set_focused(focused);
+
+        // Clicking inside the field places the cursor at the
+        // nearest cluster boundary (never inside a cluster).
+        if self.input().is_mouse_pressed(MouseButton::Left)
+            && field.contains(self.input().mouse_pos)
+        {
+            let padding_x = self.style().frame_padding.x;
+            let cursor = self.text_cursor(id, text);
+            let cursor_width = self.measure_text(&text[..cursor]).x;
+            let visible_width = (field.width() - padding_x * 2.0).max(1.0);
+            let scroll_x = (cursor_width - visible_width).max(0.0);
+            let target_x = self.input().mouse_pos.x - (field.min.x + padding_x - scroll_x);
+            let mut best = 0usize;
+            let mut best_dist = f32::MAX;
+            for boundary in grapheme::boundaries(text) {
+                let width = self.measure_text(&text[..boundary]).x;
+                let dist = (width - target_x).abs();
+                if dist < best_dist {
+                    best_dist = dist;
+                    best = boundary;
+                }
+            }
+            self.state_mut().text_cursors.insert(id, best);
+        }
 
         if focused {
             let changed = self.edit_text(id, text);
@@ -66,11 +94,11 @@ impl FoxGui {
                 response.set_changed(true);
             }
         }
-        // Fokus bisa dilepas oleh Enter/Escape di dalam edit_text.
+        // Focus may be released by Enter/Escape inside edit_text.
         let focused = self.is_focused(id);
         response.set_focused(focused);
 
-        // --- Gambar ---
+        // --- Drawing ---
         let colors = self.style().colors;
         self.draw(DrawCommand::Rect {
             rect: field,
@@ -94,15 +122,15 @@ impl FoxGui {
 
         let padding_x = self.style().frame_padding.x;
         let cursor = self.text_cursor(id, text);
-        // Geser teks ke kiri bila kursor melewati tepi kanan field,
-        // supaya kursor selalu terlihat.
+        // Shift the text left when the cursor passes the field's
+        // right edge so the cursor stays visible.
         let cursor_width = self.measure_text(&text[..cursor]).x;
         let visible_width = (field.width() - padding_x * 2.0).max(1.0);
         let scroll_x = (cursor_width - visible_width).max(0.0);
-        // Pusatkan kotak baris hasil pengukuran (tingginya dapat
-        // melebihi font_size pada measurer font asli), bukan
-        // font_size itu sendiri, agar teks dan kursor sepakat
-        // dengan kotak yang digambar backend.
+        // Center the measured line box (its height may exceed
+        // font_size with a real font measurer), not font_size
+        // itself, so text and cursor agree with the box the
+        // backend draws.
         let line_height = self.measure_text("").y;
         let text_pos = Vec2::new(
             field.min.x + padding_x - scroll_x,
@@ -118,7 +146,7 @@ impl FoxGui {
                 font_size: self.style().font_size,
             });
         }
-        // Kursor berkedip: terlihat 0,6 detik, hilang 0,4 detik.
+        // Blinking cursor: visible 0.6s, hidden 0.4s.
         if focused && self.elapsed_time() % 1.0 < 0.6 {
             let cursor_x = text_pos.x + cursor_width;
             self.draw(DrawCommand::Line {
@@ -144,25 +172,25 @@ impl FoxGui {
         response
     }
 
-    /// Posisi kursor tersimpan untuk field `id`, di-clamp ke batas
-    /// karakter yang valid dari `text` saat ini.
+    /// Stored cursor position for field `id`, snapped to a
+    /// grapheme-cluster boundary of the current `text`.
     fn text_cursor(&mut self, id: crate::id::Id, text: &str) -> usize {
         let cursor = self
             .state_mut()
             .text_cursors
             .entry(id)
             .or_insert(text.len());
-        *cursor = clamp_to_char_boundary(text, (*cursor).min(text.len()));
+        *cursor = grapheme::snap_to_boundary(text, *cursor);
         *cursor
     }
 
-    /// Memproses ketikan dan tombol edit untuk field yang fokus.
-    /// Mengembalikan apakah isi teks berubah.
+    /// Processes typing and edit keys for the focused field.
+    /// Returns whether the contents changed.
     fn edit_text(&mut self, id: crate::id::Id, text: &mut String) -> bool {
         let mut cursor = self.text_cursor(id, text);
         let mut changed = false;
 
-        // Karakter yang diketik platform (layout keyboard sudah diterapkan).
+        // Characters typed on the platform (keyboard layout applied).
         let typed = self.input().text_input.clone();
         for ch in typed.chars() {
             if !ch.is_control() {
@@ -177,7 +205,7 @@ impl FoxGui {
             match key {
                 Key::Backspace => {
                     if cursor > 0 {
-                        let prev = prev_char_boundary(text, cursor);
+                        let prev = grapheme::prev_boundary(text, cursor);
                         text.replace_range(prev..cursor, "");
                         cursor = prev;
                         changed = true;
@@ -185,13 +213,13 @@ impl FoxGui {
                 }
                 Key::Delete => {
                     if cursor < text.len() {
-                        let next = next_char_boundary(text, cursor);
+                        let next = grapheme::next_boundary(text, cursor);
                         text.replace_range(cursor..next, "");
                         changed = true;
                     }
                 }
-                Key::Left => cursor = prev_char_boundary(text, cursor),
-                Key::Right => cursor = next_char_boundary(text, cursor),
+                Key::Left => cursor = grapheme::prev_boundary(text, cursor),
+                Key::Right => cursor = grapheme::next_boundary(text, cursor),
                 Key::Home => cursor = 0,
                 Key::End => cursor = text.len(),
                 Key::Enter | Key::Escape => self.clear_focus(),
@@ -202,29 +230,4 @@ impl FoxGui {
         self.state_mut().text_cursors.insert(id, cursor);
         changed
     }
-}
-
-fn clamp_to_char_boundary(text: &str, mut index: usize) -> usize {
-    while index > 0 && !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
-}
-
-fn prev_char_boundary(text: &str, index: usize) -> usize {
-    if index == 0 {
-        return 0;
-    }
-    clamp_to_char_boundary(text, index - 1)
-}
-
-fn next_char_boundary(text: &str, index: usize) -> usize {
-    if index >= text.len() {
-        return text.len();
-    }
-    let mut next = index + 1;
-    while next < text.len() && !text.is_char_boundary(next) {
-        next += 1;
-    }
-    next
 }

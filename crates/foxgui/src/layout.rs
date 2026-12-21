@@ -1,42 +1,42 @@
-//! Mesin layout sederhana berbasis kursor.
+//! A simple cursor-based layout engine.
 //!
-//! Layout adalah tumpukan (stack) *frame layout*. Setiap frame memiliki
-//! kursor: titik tempat widget berikutnya diletakkan. Frame vertikal
-//! menggeser kursor ke bawah setelah setiap widget; frame horizontal
-//! menggesernya ke kanan dan mengingat tinggi baris terbesar, lalu saat
-//! ditutup menggeser kursor induk ke bawah sejauh tinggi baris itu.
+//! Layout is a stack of *layout frames*. Each frame has a
+//! cursor: the point where the next widget is placed. A vertical frame
+//! moves the cursor down after each widget; a horizontal frame
+//! moves it right and remembers the tallest row height, then when
+//! closed moves the parent cursor down by that row height.
 //!
-//! Ini sengaja jauh lebih sederhana daripada layout engine penuh
-//! (flexbox/grid). Untuk MVP, kursor + spacing sudah cukup dan mudah
-//! diprediksi; layout yang lebih kaya dapat ditambahkan di atas fondasi ini.
+//! This is deliberately far simpler than a full layout engine
+//! (flexbox/grid). For the MVP, cursor + spacing is enough and easy to
+//! predict; richer layout can be added on top of this foundation.
 
 use crate::geometry::{Rect, Vec2};
 
-/// Arah penataan widget dalam satu frame layout.
+/// The direction widgets are arranged in within a layout frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Direction {
     Vertical,
     Horizontal,
 }
 
-/// Satu tingkat layout (akar layar, isi window, atau baris horizontal).
+/// One layout level (screen root, window content, or a horizontal row).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LayoutFrame {
     pub direction: Direction,
-    /// Titik tempat widget berikutnya diletakkan.
+    /// The point where the next widget is placed.
     pub cursor: Vec2,
-    /// X awal baris/kolom, untuk kembali saat baris horizontal selesai.
+    /// The row/column starting X, to return to when a horizontal row ends.
     pub start_x: f32,
-    /// Y awal frame, untuk menghitung tinggi konten saat frame ditutup.
+    /// The frame's starting Y, for computing content height when it closes.
     pub start_y: f32,
-    /// Lebar yang tersedia untuk konten frame ini.
+    /// Width available for this frame's content.
     pub available_width: f32,
-    /// Tinggi widget tertinggi pada baris horizontal saat ini.
+    /// Height of the tallest widget in the current horizontal row.
     pub row_height: f32,
-    /// Lebar widget terlebar yang dialokasikan frame ini. Dipakai
-    /// kolom vertikal di dalam baris horizontal agar lebar yang
-    /// dikonsumsinya adalah lebar kontennya, bukan seluruh lebar
-    /// tersedia (temuan S5 review arsitektur).
+    /// Width of the widest widget this frame has allocated. Used by a
+    /// vertical column inside a horizontal row so the width it
+    /// consumes is its content width, not the entire available width
+    /// (finding S5 of the architecture review).
     pub max_content_width: f32,
 }
 
@@ -53,9 +53,9 @@ impl LayoutFrame {
         }
     }
 
-    /// Mengalokasikan area sebesar `size` untuk widget berikutnya,
-    /// menggeser kursor sesuai arah dan `spacing`, dan mengembalikan
-    /// rect yang dialokasikan.
+    /// Allocate an area of `size` for the next widget,
+    /// move the cursor according to direction and `spacing`, and return
+    /// the allocated rect.
     pub fn allocate(&mut self, size: Vec2, spacing: Vec2) -> Rect {
         let rect = Rect::new(self.cursor, size);
         self.max_content_width = self.max_content_width.max(size.x);
@@ -71,7 +71,7 @@ impl LayoutFrame {
         rect
     }
 
-    /// Lebar tersisa dari kursor sampai tepi kanan frame.
+    /// Remaining width from the cursor to the frame's right edge.
     pub fn remaining_width(&self) -> f32 {
         let used = self.cursor.x - self.start_x;
         (self.available_width - used).max(0.0)

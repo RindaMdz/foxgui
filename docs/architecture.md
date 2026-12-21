@@ -243,8 +243,9 @@ Seleksi teks/clipboard/IME, close window, menu, tabel,
 docking, layout lanjutan, animasi, dan aksesibilitas. (Font
 atlas/metrik teks asli selesai di Tahap 3 lewat atlas internal
 glyphon + `CosmicTextMeasurer`; shaping kompleks/RTL mengikuti
-cosmic-text, sedangkan segmentasi grapheme kursor core belum
-diputuskan.) Semuanya direncanakan di atas fondasi ini tanpa mengubah
+cosmic-text, dan kursor core bergerak per grapheme cluster lewat
+segmentasi praktis buatan sendiri di `grapheme.rs` — subset
+UAX #29 tanpa dependensi.) Semuanya direncanakan di atas fondasi ini tanpa mengubah
 kontrak `Input`/`Response`/`DrawData` secara fundamental.
 
 ## Prinsip yang dijaga

@@ -1,9 +1,9 @@
-//! Widget bawaan FoxGui.
+//! FoxGui's built-in widgets.
 //!
-//! Setiap widget adalah method pada [`crate::FoxGui`] yang, dalam satu
-//! pemanggilan: menghitung ukuran, mengalokasikan area dari layout aktif,
-//! memproses input, mencatat draw command, dan mengembalikan
-//! [`crate::Response`]. Nilai widget tetap dimiliki aplikasi.
+//! Each widget is a method on [`crate::FoxGui`] that, in a single
+//! call: computes its size, allocates an area from the active layout,
+//! processes input, records draw commands, and returns a
+//! [`crate::Response`]. Widget values remain owned by the application.
 
 pub mod button;
 pub mod checkbox;

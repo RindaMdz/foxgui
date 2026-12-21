@@ -1,15 +1,15 @@
-//! Demo interaksi tersimulasi: tanpa window sungguhan, contoh ini
-//! menyuntikkan input mouse/keyboard frame demi frame — persis seperti
-//! yang akan dilakukan backend platform — lalu mencetak reaksi UI.
+//! Simulated-interaction demo: with no real window, this injects
+//! mouse/keyboard input frame by frame — exactly what a platform
+//! backend would do — and prints how the UI reacts.
 //!
-//! Urutan simulasi: klik tombol, toggle checkbox, seret slider,
-//! klik field teks dan mengetik.
+//! Simulation order: click the button, toggle the checkbox, drag
+//! the slider, click the text field and type.
 //!
-//! Jalankan: `cargo run --example demo`
+//! Run: `cargo run --example demo`
 
 use foxgui::{FoxGui, Input, Key, MouseButton, Rect, Vec2};
 
-/// State aplikasi demo.
+/// Demo application state.
 struct App {
     clicks: u32,
     enabled: bool,
@@ -17,8 +17,8 @@ struct App {
     name: String,
 }
 
-/// Rect widget pada frame terakhir, dipakai untuk mengarahkan mouse
-/// simulasi ke widget yang tepat pada frame berikutnya.
+/// Widget rects from the last frame, used to aim the simulated
+/// mouse at the right widget on the next frame.
 #[derive(Default, Clone, Copy)]
 struct Rects {
     button: Option<Rect>,
@@ -27,37 +27,37 @@ struct Rects {
     text_field: Option<Rect>,
 }
 
-/// Membangun UI satu frame dan mengembalikan rect widget-widgetnya.
+/// Builds one frame of UI and returns the widget rects.
 fn build_ui(gui: &mut FoxGui, app: &mut App) -> Rects {
     let mut rects = Rects::default();
     gui.window("Demo FoxGui")
         .size(Vec2::new(440.0, 300.0))
         .show(|gui| {
-            gui.label("Demo interaksi tersimulasi");
+            gui.label("Simulated interaction demo");
             gui.separator();
 
-            let button = gui.button("Klik saya");
+            let button = gui.button("Click me");
             if button.clicked() {
                 app.clicks += 1;
-                println!("  -> tombol diklik (total {})", app.clicks);
+                println!("  -> button clicked (total {})", app.clicks);
             }
             rects.button = Some(button.rect());
 
-            let checkbox = gui.checkbox("Aktif", &mut app.enabled);
+            let checkbox = gui.checkbox("Enabled", &mut app.enabled);
             if checkbox.changed() {
-                println!("  -> checkbox menjadi {}", app.enabled);
+                println!("  -> checkbox is now {}", app.enabled);
             }
             rects.checkbox = Some(checkbox.rect());
 
             let slider = gui.slider("Volume", &mut app.volume, 0.0..=1.0);
             if slider.changed() {
-                println!("  -> volume menjadi {:.2}", app.volume);
+                println!("  -> volume is now {:.2}", app.volume);
             }
             rects.slider = Some(slider.rect());
 
-            let text = gui.text_input("Nama", &mut app.name);
+            let text = gui.text_input("Name", &mut app.name);
             if text.changed() {
-                println!("  -> nama menjadi {:?}", app.name);
+                println!("  -> name is now {:?}", app.name);
             }
             rects.text_field = Some(text.rect());
         });
@@ -88,7 +88,7 @@ fn release_at(pos: Vec2) -> Input {
     input
 }
 
-/// Klik penuh = frame tekan + frame lepas di titik yang sama.
+/// A full click = a press frame + a release frame at one point.
 fn click(gui: &mut FoxGui, app: &mut App, pos: Vec2) -> Rects {
     frame(gui, app, press_at(pos));
     frame(gui, app, release_at(pos))
@@ -103,20 +103,20 @@ fn main() {
         name: String::new(),
     };
 
-    println!("1) Frame awal untuk mengetahui posisi widget");
+    println!("1) Initial frame to learn widget positions");
     let rects = frame(&mut gui, &mut app, Input::default());
 
-    println!("2) Klik tombol");
-    let button_center = rects.button.expect("rect tombol").center();
+    println!("2) Click the button");
+    let button_center = rects.button.expect("button rect").center();
     let rects = click(&mut gui, &mut app, button_center);
 
-    println!("3) Klik checkbox");
+    println!("3) Click the checkbox");
     let checkbox_center = rects.checkbox.expect("rect checkbox").center();
     let rects = click(&mut gui, &mut app, checkbox_center);
 
-    println!("4) Seret slider ke ~80%");
+    println!("4) Drag the slider to ~80%");
     let slider_rect = rects.slider.expect("rect slider");
-    // Track slider berada di sisi kiri rect, lebarnya 180px.
+    // The slider track is on the left of the rect, 180px wide.
     let drag_start = Vec2::new(slider_rect.min.x + 10.0, slider_rect.center().y);
     let drag_end = Vec2::new(slider_rect.min.x + 144.0, slider_rect.center().y);
     frame(&mut gui, &mut app, press_at(drag_start));
@@ -125,8 +125,8 @@ fn main() {
     frame(&mut gui, &mut app, drag_input);
     let rects = frame(&mut gui, &mut app, release_at(drag_end));
 
-    println!("5) Klik field teks lalu mengetik \"Fox\" + Backspace + \"xGui\"");
-    let field_rect = rects.text_field.expect("rect field teks");
+    println!("5) Click the text field, type \"Fox\" + Backspace + \"xGui\"");
+    let field_rect = rects.text_field.expect("text field rect");
     let field_click = Vec2::new(field_rect.min.x + 20.0, field_rect.center().y);
     click(&mut gui, &mut app, field_click);
 
@@ -140,7 +140,7 @@ fn main() {
     let typing = Input::default().with_text_input("xGui");
     frame(&mut gui, &mut app, typing);
 
-    println!("\nState akhir:");
+    println!("\nFinal state:");
     println!("  clicks  = {}", app.clicks);
     println!("  enabled = {}", app.enabled);
     println!("  volume  = {:.2}", app.volume);

@@ -1,21 +1,21 @@
-//! Integrasi platform winit: event OS → [`foxgui::Input`].
+//! winit platform integration: OS events → [`foxgui::Input`].
 //!
-//! Mengikuti kontrak `docs/backend-contract.md` butir 2 dan 7:
-//! koordinat fisik event **dibagi** `pixels_per_point` menjadi
-//! piksel logis sebelum masuk `Input`; scroll dan delta time tidak
-//! diskalakan; `scroll_delta.y` positif berarti gulir ke bawah.
+//! Follows items 2 and 7 of the `docs/backend-contract.md` contract:
+//! physical event coordinates are **divided** by `pixels_per_point` into
+//! logical pixels before entering `Input`; scroll and delta time are not
+//! scaled; a positive `scroll_delta.y` means scrolling down.
 //!
-//! [`InputAccumulator`] mengumpulkan event di antara dua frame,
-//! lalu [`InputAccumulator::take_input`] menyerahkannya sebagai
-//! snapshot satu frame dan mereset event edge (tekan/lepas, scroll,
-//! teks, tombol baru) sambil mempertahankan keadaan berkelanjutan
-//! (posisi mouse, tombol ditahan, ukuran, skala).
+//! [`InputAccumulator`] collects events between two frames,
+//! then [`InputAccumulator::take_input`] hands them over as a
+//! one-frame snapshot and resets the edge events (press/release, scroll,
+//! text, new keys) while preserving the ongoing state
+//! (mouse position, held buttons, size, scale).
 
 use foxgui::{Input, Key, Vec2};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
-/// Konversi koordinat fisik platform menjadi piksel logis core.
+/// Converts a physical platform coordinate into core logical pixels.
 pub fn physical_to_logical(physical: f64, pixels_per_point: f32) -> f32 {
     let scale = sanitize_scale(pixels_per_point);
     (physical / f64::from(scale)) as f32
@@ -29,10 +29,10 @@ fn sanitize_scale(scale: f32) -> f32 {
     }
 }
 
-/// Pemetaan tombol fisik winit ke tombol yang dikenali core.
-/// `None` berarti core belum mengenal tombol itu dan event-nya
-/// diabaikan untuk keperluan `keys_pressed`/`keys_down` (karakter
-/// yang diketik tetap masuk lewat `text_input`).
+/// Mapping from winit physical keys to the keys the core recognizes.
+/// `None` means the core does not know that key yet and the event is
+/// ignored for `keys_pressed`/`keys_down` purposes (typed characters
+/// still come in via `text_input`).
 pub fn map_key(code: KeyCode) -> Option<Key> {
     Some(match code {
         KeyCode::Backspace => Key::Backspace,
@@ -51,14 +51,14 @@ pub fn map_key(code: KeyCode) -> Option<Key> {
     })
 }
 
-/// Konversi delta scroll winit ke satuan core (notch/baris,
-/// `y` positif = gulir ke bawah).
+/// Converts a winit scroll delta into core units (notches/lines,
+/// positive `y` = scroll down).
 ///
-/// winit melaporkan arah sebaliknya (positif = konten bergerak
-/// turun/kanan, yaitu roda digulir ke atas), jadi tandanya dibalik.
-/// Delta piksel (touchpad) dibagi 24: 24 piksel setara satu notch,
-/// yang di core menggeser konten window 24 piksel logis — sehingga
-/// guliran touchpad terasa 1:1 dengan gerakan jari.
+/// winit reports the opposite direction (positive = content moves
+/// down/right, i.e. the wheel was scrolled up), so the sign is flipped.
+/// Pixel deltas (touchpad) are divided by 24: 24 pixels equal one notch,
+/// which in the core shifts window content by 24 logical pixels — so
+/// touchpad scrolling feels 1:1 with finger movement.
 pub fn scroll_to_core(delta: MouseScrollDelta) -> Vec2 {
     match delta {
         MouseScrollDelta::LineDelta(x, y) => Vec2::new(-x, -y),
@@ -77,14 +77,14 @@ fn mouse_index(button: MouseButton) -> Option<usize> {
     }
 }
 
-/// Pengumpul event winit di antara frame.
+/// Collects winit events between frames.
 ///
-/// Satu instance per window. Panggil
-/// [`InputAccumulator::handle_event`] untuk tiap `WindowEvent`,
-/// jaga ukuran/skala tetap mutakhir lewat
-/// [`InputAccumulator::set_window_geometry`] (atau biarkan event
-/// resize/scale yang mengisinya), lalu ambil snapshot per frame
-/// dengan [`InputAccumulator::take_input`].
+/// One instance per window. Call
+/// [`InputAccumulator::handle_event`] for each `WindowEvent`,
+/// keep size/scale up to date via
+/// [`InputAccumulator::set_window_geometry`] (or let the resize/scale
+/// events fill them in), then take a per-frame snapshot
+/// with [`InputAccumulator::take_input`].
 #[derive(Debug, Clone)]
 pub struct InputAccumulator {
     mouse_pos: Vec2,
@@ -106,7 +106,7 @@ impl Default for InputAccumulator {
 }
 
 impl InputAccumulator {
-    /// Akumulator kosong: mouse di luar area, skala 1.0.
+    /// Empty accumulator: mouse outside the area, scale 1.0.
     pub fn new() -> Self {
         Self {
             mouse_pos: Vec2::new(-1.0, -1.0),
@@ -122,14 +122,14 @@ impl InputAccumulator {
         }
     }
 
-    /// Faktor skala DPI saat ini.
+    /// Current DPI scale factor.
     pub fn pixels_per_point(&self) -> f32 {
         self.pixels_per_point
     }
 
-    /// Memutakhirkan geometri window dari sumber kebenaran platform:
-    /// ukuran fisik area gambar dan faktor skala. Ukuran logis
-    /// diturunkan dengan membagi ukuran fisik oleh skala.
+    /// Updates window geometry from the platform source of truth:
+    /// the physical drawing-area size and the scale factor. The logical size
+    /// is derived by dividing the physical size by the scale.
     pub fn set_window_geometry(&mut self, physical_width: u32, physical_height: u32, scale: f32) {
         self.pixels_per_point = sanitize_scale(scale);
         self.window_size_logical = Vec2::new(
@@ -138,11 +138,11 @@ impl InputAccumulator {
         );
     }
 
-    /// Memproses satu event window winit.
+    /// Processes one winit window event.
     ///
-    /// Event yang tidak relevan untuk core (redraw, tema, dsb.)
-    /// diabaikan. Mengembalikan `true` bila event memengaruhi input
-    /// GUI (berguna untuk memutuskan redraw).
+    /// Events irrelevant to the core (redraw, theme, etc.) are
+    /// ignored. Returns `true` if the event affects GUI input
+    /// (useful for deciding whether to redraw).
     pub fn handle_event(&mut self, event: &WindowEvent) -> bool {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -153,7 +153,7 @@ impl InputAccumulator {
                 true
             }
             WindowEvent::CursorLeft { .. } => {
-                // Di luar area gambar: tidak ada hover.
+                // Outside the drawing area: no hover.
                 self.mouse_pos = Vec2::new(-10_000.0, -10_000.0);
                 true
             }
@@ -192,14 +192,14 @@ impl InputAccumulator {
                 true
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                // Ukuran logis dipertahankan; ukuran fisik baru akan
-                // datang lewat Resized / set_window_geometry.
+                // Logical size is preserved; the new physical size will
+                // arrive via Resized / set_window_geometry.
                 self.pixels_per_point = sanitize_scale(*scale_factor as f32);
                 true
             }
             WindowEvent::Focused(false) => {
-                // Hindari tombol "macet ditahan" saat fokus hilang di
-                // tengah drag/ketik.
+                // Avoid buttons getting "stuck held" when focus is lost in
+                // the middle of a drag/typing.
                 self.mouse_down = [false; 3];
                 self.keys_down.clear();
                 true
@@ -213,8 +213,8 @@ impl InputAccumulator {
             if let Some(key) = map_key(code) {
                 match event.state {
                     ElementState::Pressed => {
-                        // Repeat ikut dicatat sebagai pressed agar
-                        // Backspace/panah berulang saat ditahan.
+                        // Repeats are also recorded as pressed so
+                        // Backspace/arrows repeat while held.
                         self.keys_pressed.push(key);
                         if !self.keys_down.contains(&key) {
                             self.keys_down.push(key);
@@ -228,9 +228,9 @@ impl InputAccumulator {
         }
         if event.state == ElementState::Pressed {
             if let Some(text) = &event.text {
-                // Karakter kontrol (Enter, Tab, Backspace, Escape)
-                // sudah diwakili keys_pressed; jangan masukkan ke
-                // teks yang diketik.
+                // Control characters (Enter, Tab, Backspace, Escape)
+                // are already represented by keys_pressed; do not put them in
+                // the typed text.
                 for ch in text.chars() {
                     if !ch.is_control() {
                         self.text_input.push(ch);
@@ -240,11 +240,11 @@ impl InputAccumulator {
         }
     }
 
-    /// Mengambil snapshot `Input` satu frame dan mereset event edge.
+    /// Takes a one-frame `Input` snapshot and resets the edge events.
     ///
-    /// `delta_time` adalah detik sejak frame sebelumnya (tidak
-    /// diskalakan DPI). Keadaan berkelanjutan (posisi mouse, tombol
-    /// ditahan, ukuran, skala) dipertahankan untuk frame berikutnya.
+    /// `delta_time` is the seconds since the previous frame (not
+    /// DPI-scaled). Ongoing state (mouse position, held buttons,
+    /// size, scale) is preserved for the next frame.
     pub fn take_input(&mut self, delta_time: f32) -> Input {
         let mut input = Input::new(self.window_size_logical);
         input.mouse_pos = self.mouse_pos;
@@ -279,7 +279,7 @@ mod tests {
     fn physical_divided_by_scale() {
         assert_eq!(physical_to_logical(400.0, 2.0), 200.0);
         assert_eq!(physical_to_logical(400.0, 1.0), 400.0);
-        assert_eq!(physical_to_logical(400.0, 0.0), 400.0); // sanitasi
+        assert_eq!(physical_to_logical(400.0, 0.0), 400.0); // sanitized
         assert_eq!(physical_to_logical(-50.0, 2.0), -25.0);
     }
 
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn scroll_sign_and_units() {
-        // Roda digulir ke bawah: winit y negatif, core y positif.
+        // Wheel scrolled down: winit y negative, core y positive.
         assert_eq!(
             scroll_to_core(MouseScrollDelta::LineDelta(0.0, -1.0)),
             Vec2::new(0.0, 1.0)
@@ -305,7 +305,7 @@ mod tests {
             scroll_to_core(MouseScrollDelta::LineDelta(0.0, 3.0)),
             Vec2::new(0.0, -3.0)
         );
-        // Touchpad 48 piksel ke bawah = 2 notch core.
+        // Touchpad 48 pixels down = 2 core notches.
         assert_eq!(
             scroll_to_core(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
                 0.0, -48.0
@@ -340,7 +340,7 @@ mod tests {
         assert!(input.mouse_pressed[0] && input.mouse_down[0]);
         assert_eq!(input.scroll_delta, Vec2::new(0.0, 2.0));
 
-        // Frame berikutnya: edge bersih, keadaan ditahan bertahan.
+        // Next frame: edges clean, held state persists.
         let input = acc.take_input(0.016);
         assert!(!input.mouse_pressed[0]);
         assert!(input.mouse_down[0]);
@@ -351,8 +351,8 @@ mod tests {
     #[test]
     fn resize_uses_current_scale() {
         let mut acc = InputAccumulator::new();
-        // Skala berubah (mis. window pindah ke monitor HiDPI), lalu
-        // event resize fisik datang dengan ukuran fisik baru.
+        // Scale changes (e.g. window moves to a HiDPI monitor), then
+        // a physical resize event arrives with the new physical size.
         acc.set_window_geometry(1600, 1200, 2.0);
         acc.handle_event(&WindowEvent::Resized(PhysicalSize::new(1600, 1200)));
         let input = acc.take_input(0.016);

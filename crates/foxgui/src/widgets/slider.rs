@@ -1,32 +1,32 @@
-//! Widget slider angka: seret dengan mouse, atau panah kiri/kanan
-//! saat slider memegang fokus.
+//! The numeric slider widget: drag with the mouse, or use the left/right
+//! arrow keys while the slider holds focus.
 //!
-//! ## Semantik range dan nilai tidak valid
+//! ## Range and invalid-value semantics
 //!
-//! Slider tidak pernah panic dan tidak pernah menghasilkan draw command
-//! berkoordinat NaN/inf, apa pun range dan nilai yang diberikan aplikasi:
+//! The slider never panics and never produces draw commands with
+//! NaN/inf coordinates, whatever range and value the application passes:
 //!
-//! - Range terbalik (`10.0..=0.0`) ditukar menjadi `0.0..=10.0`.
-//! - Batas `NaN` diganti batas lainnya; kedua batas `NaN` menjadi
+//! - A reversed range (`10.0..=0.0`) is swapped to `0.0..=10.0`.
+//! - A `NaN` bound is replaced by the other bound; both bounds `NaN` become
 //!   `0.0..=0.0`.
-//! - Batas tak hingga (`±inf`) di-clamp ke `±f32::MAX`.
-//! - Nilai `NaN` diganti batas bawah range; nilai `±inf` dan nilai di
-//!   luar range di-clamp ke dalam range.
+//! - Infinite bounds (`±inf`) are clamped to `±f32::MAX`.
+//! - A `NaN` value is replaced by the range's lower bound; `±inf` values and
+//!   out-of-range values are clamped into the range.
 //!
-//! ## Area interaksi label
+//! ## Label interaction area
 //!
-//! Seluruh rect slider (track + label) adalah area hover/fokus, tetapi
-//! nilai hanya berubah bila seretan **dimulai di atas track**. Klik
-//! pada label hanya memberi fokus keyboard (panah kiri/kanan tetap
-//! bekerja) dan tidak melompatkan nilai; menyeret dari label masuk ke
-//! track sambil menahan tombol juga tidak mengubah nilai. Ini
-//! perilaku yang paling tidak mengejutkan: label adalah keterangan,
-//! bukan bagian dari track (temuan S6 review arsitektur).
+//! The whole slider rect (track + label) is the hover/focus area, but
+//! the value only changes if the drag **starts on the track**. Clicking
+//! the label only gives keyboard focus (left/right arrows still
+//! work) and does not make the value jump; dragging from the label into
+//! the track while holding the button does not change the value either. This
+//! is the least surprising behavior: the label is a caption,
+//! not part of the track (finding S6 of the architecture review).
 //!
-//! Sanitasi ini berlaku juga untuk [`crate::FoxGui::slider_int`]
-//! (range terbalik ditukar), yang dihitung dengan aritmetika integer
-//! dan `f64` — bukan lewat `f32` — sehingga nilai besar di atas 2^24
-//! tidak berubah diam-diam tanpa interaksi.
+//! This sanitization also applies to [`crate::FoxGui::slider_int`]
+//! (reversed ranges are swapped), which is computed with integer and
+//! `f64` arithmetic — not via `f32` — so large values above 2^24
+//! do not silently change without interaction.
 
 use std::ops::RangeInclusive;
 
@@ -37,25 +37,25 @@ use crate::id::split_label;
 use crate::input::{Key, MouseButton};
 use crate::response::Response;
 
-/// Lebar track slider yang diinginkan sebelum dibatasi ruang tersedia.
+/// Desired slider track width before being limited by available space.
 const PREFERRED_TRACK_WIDTH: f32 = 180.0;
 
-/// Hasil tahap interaksi slider, sebelum nilai akhir dihitung pemanggil.
+/// Result of the slider interaction stage, before the caller computes the final value.
 struct SliderInteraction {
     response: Response,
-    /// Rect layout penuh (track + label).
+    /// Full layout rect (track + label).
     rect: Rect,
-    /// Rect track saja.
+    /// Track rect only.
     track: Rect,
-    /// Fraksi track `0.0..=1.0` dari posisi mouse, bila pengguna sedang
-    /// menyeret atau baru saja mengklik track.
+    /// Track fraction `0.0..=1.0` from the mouse position, if the user is
+    /// dragging or has just clicked the track.
     dragged_fraction: Option<f64>,
-    /// Arah panah keyboard frame ini: -1, 0, atau +1 langkah.
+    /// This frame's keyboard arrow direction: -1, 0, or +1 steps.
     key_direction: i32,
 }
 
-/// Menyanitasi batas range slider `f32` menjadi pasangan `(min, max)`
-/// berhingga dengan `min <= max`. Lihat dokumentasi modul.
+/// Sanitize `f32` slider range bounds into a finite `(min, max)` pair
+/// with `min <= max`. See the module documentation.
 fn sanitize_bounds(start: f32, end: f32) -> (f64, f64) {
     let (mut min, mut max) = (f64::from(start), f64::from(end));
     if min.is_nan() && max.is_nan() {
@@ -67,7 +67,7 @@ fn sanitize_bounds(start: f32, end: f32) -> (f64, f64) {
     if max.is_nan() {
         max = min;
     }
-    // Batas tak hingga menjadi ±f32::MAX agar span tetap berhingga.
+    // Infinite bounds become ±f32::MAX so the span stays finite.
     let limit = f64::from(f32::MAX);
     min = min.clamp(-limit, limit);
     max = max.clamp(-limit, limit);
@@ -77,8 +77,8 @@ fn sanitize_bounds(start: f32, end: f32) -> (f64, f64) {
     (min, max)
 }
 
-/// Menyanitasi nilai slider: `NaN` menjadi `min`, selebihnya di-clamp
-/// ke `min..=max` (keduanya sudah berhingga dan terurut).
+/// Sanitize a slider value: `NaN` becomes `min`, the rest is clamped
+/// to `min..=max` (both already finite and ordered).
 fn sanitize_value(value: f32, min: f64, max: f64) -> f64 {
     let value = f64::from(value);
     if value.is_nan() {
@@ -89,13 +89,13 @@ fn sanitize_value(value: f32, min: f64, max: f64) -> f64 {
 }
 
 impl FoxGui {
-    /// Menampilkan slider `f32` dalam `range` (inklusif kedua ujungnya).
+    /// Show an `f32` slider within `range` (inclusive at both ends).
     ///
-    /// Nilai selalu di-clamp ke dalam range. Menyeret mouse di atas
-    /// track mengubah nilai dan mengeset [`Response::changed`]. Range
-    /// terbalik ditukar, batas/nilai `NaN` dan tak hingga disanitasi —
-    /// lihat dokumentasi modul `widgets::slider` untuk semantik persisnya.
-    /// Slider ini tidak pernah panic karena range atau nilai.
+    /// The value is always clamped into the range. Dragging the mouse over
+    /// the track changes the value and sets [`Response::changed`]. Reversed
+    /// ranges are swapped, `NaN`/infinite bounds and values are sanitized —
+    /// see the `widgets::slider` module documentation for the exact semantics.
+    /// This slider never panics because of its range or value.
     pub fn slider(&mut self, label: &str, value: &mut f32, range: RangeInclusive<f32>) -> Response {
         let (min, max) = sanitize_bounds(*range.start(), *range.end());
         let span = max - min;
@@ -110,7 +110,7 @@ impl FoxGui {
             current += f64::from(interaction.key_direction) * span / 100.0;
         }
         current = current.clamp(min, max);
-        // `current` berhingga dan di dalam ±f32::MAX, jadi cast aman.
+        // `current` is finite and within ±f32::MAX, so the cast is safe.
         *value = current as f32;
 
         let mut response = interaction.response;
@@ -128,12 +128,12 @@ impl FoxGui {
         response
     }
 
-    /// Menampilkan slider bilangan bulat dalam `range` (inklusif).
+    /// Show an integer slider within `range` (inclusive).
     ///
-    /// Dihitung dengan aritmetika integer/`f64`, bukan lewat `f32`,
-    /// sehingga nilai besar (di atas 2^24) tidak kehilangan presisi dan
-    /// tidak berubah tanpa interaksi. Range terbalik ditukar; nilai di
-    /// luar range di-clamp. Panah keyboard menggeser sebesar
+    /// Computed with integer/`f64` arithmetic, not via `f32`,
+    /// so large values (above 2^24) do not lose precision and
+    /// do not change without interaction. Reversed ranges are swapped;
+    /// out-of-range values are clamped. Keyboard arrows step by
     /// `max(1, span / 100)`.
     pub fn slider_int(
         &mut self,
@@ -151,8 +151,8 @@ impl FoxGui {
 
         let interaction = self.slider_interaction(label);
         if let Some(fraction) = interaction.dragged_fraction {
-            // span <= 2^32 - 1 terwakili persis di f64; hasil dibulatkan
-            // ke integer terdekat lalu di-clamp lagi untuk keamanan.
+            // span <= 2^32 - 1 is exactly representable in f64; the result is rounded
+            // to the nearest integer, then clamped again for safety.
             current = min + (fraction * span as f64).round() as i64;
         }
         if interaction.key_direction != 0 {
@@ -160,7 +160,7 @@ impl FoxGui {
             current += i64::from(interaction.key_direction) * step;
         }
         current = current.clamp(min, max);
-        // `current` di dalam range i32 hasil sanitasi, jadi cast aman.
+        // `current` is within the sanitized i32 range, so the cast is safe.
         *value = current as i32;
 
         let mut response = interaction.response;
@@ -178,9 +178,9 @@ impl FoxGui {
         response
     }
 
-    /// Tahap bersama slider: alokasi layout, interaksi mouse/keyboard,
-    /// dan perhitungan fraksi seretan. Nilai akhir dihitung pemanggil
-    /// agar `f32` dan `i32` masing-masing memakai aritmetika yang tepat.
+    /// Shared slider stage: layout allocation, mouse/keyboard interaction,
+    /// and drag fraction computation. The final value is computed by the caller
+    /// so `f32` and `i32` each use the right arithmetic.
     fn slider_interaction(&mut self, label: &str) -> SliderInteraction {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);
@@ -198,9 +198,9 @@ impl FoxGui {
         let id = self.make_id(label);
         let response = self.interact(id, rect);
 
-        // Drag hanya sah bila tekanan dimulai di atas track, bukan
-        // label (S6). Catat asal drag saat tombol pertama ditekan;
-        // label yang diklik hanya memberi fokus lewat `interact`.
+        // A drag is only valid if the press started on the track, not the
+        // label (S6). Record the drag origin when the button is first pressed;
+        // a clicked label only gives focus via `interact`.
         let pressed = self.input().is_mouse_pressed(MouseButton::Left);
         let released = self.input().is_mouse_released(MouseButton::Left);
         if pressed && response.hovered() && track.contains(self.input().mouse_pos) {
@@ -208,15 +208,15 @@ impl FoxGui {
         }
         let drag_from_track = self.state().slider_drag_id == Some(id);
 
-        // Seret mouse: aktif selama tombol ditahan, termasuk saat mouse
-        // keluar track (fraksi di-clamp). Klik lepas di track juga
-        // diterapkan lewat `clicked`.
+        // Mouse drag: active while the button is held, including when the mouse
+        // leaves the track (the fraction is clamped). A release-click on the track
+        // is also applied via `clicked`.
         let dragging = drag_from_track
             && ((self.is_active(id) && self.input().is_mouse_down(MouseButton::Left))
                 || response.clicked());
         let dragged_fraction = if dragging && !self.is_suppressed() && track.width() > 0.0 {
             let fraction = f64::from((self.input().mouse_pos.x - track.min.x) / track.width());
-            // Posisi mouse NaN dari backend tidak boleh meracuni nilai.
+            // A NaN mouse position from the backend must not poison the value.
             fraction.is_finite().then(|| fraction.clamp(0.0, 1.0))
         } else {
             None
@@ -226,7 +226,7 @@ impl FoxGui {
             self.state_mut().slider_drag_id = None;
         }
 
-        // Panah keyboard saat fokus.
+        // Keyboard arrows while focused.
         let mut key_direction = 0;
         if response.focused() {
             if self.input().is_key_pressed(Key::Left) {
@@ -246,9 +246,9 @@ impl FoxGui {
         }
     }
 
-    /// Menggambar track, isian, grab, nilai, dan label slider.
-    /// `fraction` di-clamp ke `0.0..=1.0`; nilai non-finite menjadi 0,
-    /// sehingga koordinat gambar selalu berhingga.
+    /// Draw the slider track, fill, grab, value, and label.
+    /// `fraction` is clamped to `0.0..=1.0`; non-finite values become 0,
+    /// so drawing coordinates are always finite.
     fn draw_slider(
         &mut self,
         label: &str,

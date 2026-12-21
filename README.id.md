@@ -1,0 +1,196 @@
+# FoxGui
+
+[English](README.md) | **Bahasa Indonesia**
+
+Library GUI *immediate-mode* yang bersih, modular, dan ramah manusia untuk
+Rust — terinspirasi oleh konsep immediate-mode GUI secara umum, dengan
+desain API orisinal FoxGui.
+
+> **Status: MVP + prototipe backend (v0.1.0).** Core GUI berfungsi
+> penuh dan teruji, dan backend resmi pertama
+> (`foxgui-backend-wgpu`, wgpu + winit) sudah dapat membuka window
+> sungguhan dengan widget interaktif. Core tetap terpisah total dari
+> backend: outputnya *draw list* yang dapat digambar backend pilihan
+> Anda, dan contoh headless-nya mencetak draw command.
+
+## Ide dasar
+
+Tidak ada pohon widget yang disimpan library. Setiap frame, aplikasi
+mendeskripsikan ulang UI-nya dan langsung bereaksi terhadap hasil
+interaksi widget. Nilai widget (bool, angka, string) tetap dimiliki
+aplikasi Anda.
+
+```rust
+use foxgui::{FoxGui, Input};
+
+let mut gui = FoxGui::new();
+let mut enabled = true;
+
+// `input` biasanya datang dari backend platform (winit, SDL, ...).
+// Di sini kita memakai input kosong agar contoh dapat berjalan headless.
+let input = Input::default();
+gui.begin_frame(input);
+
+// Gaya closure `show(...)` adalah gaya window utama FoxGui:
+// tidak mungkin lupa menutup window.
+gui.window("Demo Window").show(|gui| {
+    gui.label("Hello from FoxGui!");
+
+    if gui.button("Click Me").clicked() {
+        println!("Button clicked");
+    }
+
+    gui.checkbox("Enabled", &mut enabled);
+});
+
+// Draw list diserahkan ke backend renderer pilihan Anda.
+let draw_data = gui.end_frame();
+assert!(!draw_data.is_empty());
+```
+
+Contoh di atas identik dengan doctest utama di `crates/foxgui/src/lib.rs`,
+sehingga selalu terverifikasi dapat dikompilasi dan dijalankan oleh
+`cargo test`. Pasangan `begin()`/`window_end()` tetap didukung penuh
+sebagai gaya alternatif untuk alur kontrol yang tidak cocok dengan
+closure, dan juga menjadi doctest di file yang sama.
+
+## Fitur MVP
+
+- **Frame lifecycle** — `begin_frame(input)` → bangun UI → `end_frame()`
+  menghasilkan `DrawData`.
+- **Input dasar** — posisi mouse, tombol mouse (ditekan/dilepas/ditahan),
+  keyboard, teks yang diketik, scroll, delta time, ukuran window.
+  Diterjemahkan backend platform ke struct `Input`; core tidak bergantung
+  pada winit/SDL/dll.
+- **Widget** — `label`, `button`, `checkbox`, `slider` (+ `slider_int`),
+  `text_input` (fokus klik, ketik, Backspace/Delete, kursor, Home/End),
+  `separator`, dan `window` (title bar dapat diseret, collapse lewat
+  chevron/klik ganda, resize tepi/sudut, clipping konten, scrollbar
+  vertikal + scroll roda mouse ter-clamp ke batas konten). Klik label
+  checkbox men-toggle, klik label `text_input` memberi fokus, dan klik
+  label slider hanya memberi fokus — nilai hanya berubah bila seretan
+  dimulai di track.
+- **Layout** — vertikal secara bawaan, `gui.horizontal(|gui| { ... })`
+  untuk berdampingan, spacing, padding, dan posisi kursor yang dapat
+  diatur manual.
+- **Sistem ID** — hash deterministik dari label + ID stack
+  (`push_id`/`pop_id`), termasuk pemisah `##` untuk membedakan teks
+  tampilan dari identitas: `"Simpan##a"` dan `"Simpan##b"` tampil sama
+  tetapi widget berbeda.
+- **State internal** — widget hover/aktif/fokus, posisi kursor teks, dan
+  posisi window, semuanya per-instance `FoxGui` (tanpa global state).
+  Widget aktif/fokus yang hilang dari frame berikutnya (UI kondisional)
+  dibersihkan otomatis, dan state persisten widget/window yang lama
+  tidak terlihat dibuang agar tidak membocorkan memori.
+- **Oklusi window** — window teratas di bawah mouse memenangkan klik dan
+  scroll; klik di badan window tidak tembus ke aplikasi
+  (`wants_mouse_input()`), dan widget di bawah window tidak menerima
+  interaksi. Gating memakai susunan window frame sebelumnya, jadi ada
+  jeda satu frame untuk window yang baru muncul/berpindah.
+- **Draw command** — rect (termasuk sudut membulat dan border), lingkaran,
+  garis, teks, dan clipping (`PushClip`/`PopClip`) dalam urutan gambar.
+  `PushClip` membawa clip efektif yang sudah di-intersect core dengan
+  clip induknya, sama dengan yang dipakai hit-test.
+- **Style** — warna RGBA, ukuran font, spacing, padding, rounding, border;
+  dapat diubah kapan saja lewat `gui.style_mut()`.
+- **Response** — setiap widget mengembalikan `Response` dengan
+  `clicked()`, `hovered()`, `changed()`, `focused()`, dan `rect()`.
+
+## Prinsip desain
+
+- KISS dan separation of concerns: data UI, input, layout, draw command,
+  dan rendering dipisah tegas.
+- Core **tanpa dependensi eksternal sama sekali**, tanpa `unsafe`
+  (`#![forbid(unsafe_code)]`), dan tanpa global state.
+- API publik seminimal mungkin tetapi ekspresif, idiomatis Rust
+  (ownership dan borrowing, builder yang dikonsumsi, closure layout).
+- Readability di atas optimasi prematur.
+
+## Struktur repository
+
+FoxGui adalah Cargo workspace dengan dua crate:
+
+- **`crates/foxgui`** — core: layout, interaksi, state, draw list.
+  **Nol dependensi eksternal**, tanpa `unsafe`, tanpa global state.
+- **`crates/foxgui-backend-wgpu`** — backend resmi pertama: renderer
+  wgpu untuk `DrawData` (bentuk + teks glyphon/font sistem) dan
+  integrasi winit yang menerjemahkan event menjadi `Input`, mengikuti
+  kontrak persis di
+  [`docs/backend-contract.md`](docs/backend-contract.md).
+
+```text
+foxgui/
+├── Cargo.toml              # workspace (versi dependensi bersama)
+├── README.md  LICENSE  CONTRIBUTING.md  CHANGELOG.md
+├── docs/
+│   ├── architecture.md
+│   ├── backend-contract.md # kontrak persis untuk penulis backend
+│   └── review-arsitektur-api.md
+└── crates/
+    ├── foxgui/             # core, nol dependensi
+    │   ├── src/            # context, input, layout, draw, widgets, ...
+    │   ├── examples/       # contoh headless (hello_world, demo, ...)
+    │   └── tests/          # integration test simulasi frame
+    └── foxgui-backend-wgpu/
+        ├── src/            # app, platform, renderer, text (measurer asli)
+        └── examples/
+            └── demo_window.rs  # window sungguhan, widget interaktif
+```
+
+Alasan keputusan arsitekturnya ada di
+[`docs/architecture.md`](docs/architecture.md).
+
+## Mencoba
+
+Membutuhkan Rust stable. Core saja MSRV 1.70; backend wgpu
+membutuhkan Rust >= 1.87 (syarat wgpu 30).
+
+Demo window sungguhan (wgpu + winit):
+
+```bash
+cargo run -p foxgui-backend-wgpu --example demo_window
+```
+
+Contoh headless core (tanpa window/GPU) dan test:
+
+```bash
+cargo run -p foxgui --example hello_world
+cargo run -p foxgui --example basic_widgets
+cargo run -p foxgui --example demo
+cargo test --workspace
+```
+
+## Keterbatasan MVP & langkah berikutnya
+
+- **Backend masih prototipe.** Satu window, redraw berkelanjutan
+  dibatasi vsync, tanpa MSAA.
+- **Teks memakai metrik font asli (Tahap 3).** Backend wgpu
+  menggambar teks dengan glyphon/cosmic-text (font sistem, atlas
+  internal glyphon) dan runner otomatis memasang
+  `CosmicTextMeasurer` yang berbagi satu `FontSystem` yang sama
+  dengan renderer, jadi lebar yang diukur layout sama dengan lebar
+  yang digambar; hasil ukur di-cache per teks+ukuran. Keluarga font
+  dapat dipilih lewat `AppConfig::font_family`. Bila mesin tidak
+  punya font sistem, pengukuran jatuh ke aproksimasi deterministik
+  core (`ApproxTextMeasurer`, tetap bawaan core tanpa backend) dan
+  teks mungkin tidak tergambar — tidak ada font yang dibundel.
+- **Kontrak backend sudah dikunci** (koordinat/DPI, warna sRGB,
+  semantik draw command, guard lifecycle, pengukuran teks) di
+  [`docs/backend-contract.md`](docs/backend-contract.md) dan
+  diimplementasikan backend wgpu + winit.
+- Input teks satu baris tanpa seleksi, clipboard, atau IME. Kursor
+  bergerak dan menghapus per grapheme cluster (aksen gabungan, emoji
+  ZWJ, bendera, skin tone, keycap, CRLF) memakai segmentasi praktis
+  buatan sendiri di core — subset UAX #29, bukan implementasi penuh,
+  agar core tetap tanpa dependensi.
+- Belum ada: close window, menu, tabel, docking, multi-line text, dan
+  aksesibilitas.
+
+## Berkontribusi
+
+Lihat [CONTRIBUTING.md](CONTRIBUTING.md). Semua kontributor diharapkan
+mengikuti [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## Lisensi
+
+MIT — lihat [LICENSE](LICENSE).

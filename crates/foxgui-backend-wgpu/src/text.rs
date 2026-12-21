@@ -1,65 +1,65 @@
-//! Pengukuran teks asli (Tahap 3): metrik cosmic-text yang sama
-//! dengan yang menggambar teks di [`crate::renderer`].
+//! Real text measurement (Stage 3): the same cosmic-text metrics
+//! as the ones that draw text in [`crate::renderer`].
 //!
-//! Inti desainnya adalah **satu** [`glyphon::FontSystem`] bersama:
-//! renderer glyphon dan [`CosmicTextMeasurer`] memegang handle
-//! [`SharedFontSystem`] yang sama (clone = `Arc` yang sama), dan
-//! keduanya membentuk [`glyphon::Buffer`] lewat helper shaping yang
-//! sama (`shape_buffer`). Dengan begitu lebar advance yang
-//! dilaporkan measurer ke layout core adalah lebar yang benar-benar
-//! digambar renderer untuk string dan ukuran yang sama — bukan dua
-//! sistem font yang bisa berbeda hasil.
+//! The core of the design is **one** shared [`glyphon::FontSystem`]:
+//! the glyphon renderer and [`CosmicTextMeasurer`] hold the same
+//! [`SharedFontSystem`] handle (clone = the same `Arc`), and
+//! both build [`glyphon::Buffer`]s through the same shaping helper
+//! (`shape_buffer`). That way the advance width the measurer
+//! reports to core layout is the width the renderer actually
+//! draws for the same string and size — not two
+//! font systems that could produce different results.
 //!
-//! Atlas glyph-nya sendiri adalah atlas internal glyphon
-//! (`TextAtlas`), diisi dari font sistem; tidak ada file font biner
-//! di repository ini. Bila mesin tidak punya font sistem sama
-//! sekali, measurer jatuh kembali (*fallback*) ke aproksimasi core
-//! ([`foxgui::ApproxTextMeasurer`]) dan tidak panic; lihat
+//! The glyph atlas itself is glyphon's internal atlas
+//! (`TextAtlas`), filled from system fonts; there are no binary font files
+//! in this repository. If the machine has no system fonts at
+//! all, the measurer falls back to the core approximation
+//! ([`foxgui::ApproxTextMeasurer`]) and does not panic; see
 //! [`CosmicTextMeasurer::is_fallback`].
 
 use foxgui::{ApproxTextMeasurer, TextMeasurer, Vec2};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// Rasio tinggi kotak baris terhadap `font_size`.
+/// Ratio of line-box height to `font_size`.
 ///
-/// Dipakai **kedua** sisi: measurer melaporkan tinggi kotak baris
-/// `font_size * LINE_HEIGHT_SCALE`, dan renderer memberi glyphon
-/// `Metrics` dengan line height yang sama (dikalikan skala DPI).
-/// Baseline font ditempatkan cosmic-text di dalam kotak itu
-/// (kontrak `docs/backend-contract.md` butir 4/6); 1.2 memberi ruang
-/// descent yang cukup untuk font sans umum tanpa membuat baris UI
-/// terlalu renggang.
+/// Used by **both** sides: the measurer reports a line-box height of
+/// `font_size * LINE_HEIGHT_SCALE`, and the renderer gives glyphon
+/// `Metrics` with the same line height (multiplied by the DPI scale).
+/// cosmic-text places the font baseline inside that box
+/// (`docs/backend-contract.md` contract items 4/6); 1.2 gives enough
+/// descent room for typical sans fonts without making UI rows
+/// too sparse.
 pub const LINE_HEIGHT_SCALE: f32 = 1.2;
 
-/// Batas jumlah entri cache pengukuran. Teks UI yang sama diukur
-/// tiap frame (label, tombol, nilai slider); cache membuat frame
-/// loop tidak shaping ulang string yang sama. Bila penuh, cache
-/// dikosongkan sekaligus — sederhana dan cukup untuk pola UI
-/// immediate-mode, yang himpunan teks aktifnya kecil.
+/// Limit on the number of measurement-cache entries. The same UI text is
+/// measured every frame (labels, buttons, slider values); the cache keeps the
+/// frame loop from re-shaping the same string. When full, the cache is
+/// cleared all at once — simple and enough for the immediate-mode UI
+/// pattern, whose set of active texts is small.
 const MEASURE_CACHE_CAPACITY: usize = 512;
 
-/// Pilihan font untuk pengukuran dan penggambaran teks.
+/// Font choice for text measurement and drawing.
 ///
-/// `family: None` (bawaan) berarti keluarga generik sans-serif
-/// sistem. `Some("Nama Keluarga")` adalah *preferensi*: bila
-/// keluarga itu tidak terpasang, cosmic-text melakukan fallback
-/// font seperti biasa (tidak panic, tidak kosong).
+/// `family: None` (the default) means the system's generic sans-serif
+/// family. `Some("Family Name")` is a *preference*: if that
+/// family is not installed, cosmic-text does its usual font fallback
+/// (no panic, not empty).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FontConfig {
-    /// Nama keluarga font yang diutamakan, mis. `"DejaVu Sans"`.
+    /// Preferred font family name, e.g. `"DejaVu Sans"`.
     pub family: Option<String>,
 }
 
 impl FontConfig {
-    /// Konfigurasi dengan keluarga font tertentu.
+    /// Configuration with a specific font family.
     pub fn with_family(family: impl Into<String>) -> Self {
         Self {
             family: Some(family.into()),
         }
     }
 
-    /// Keluarga glyphon/cosmic-text untuk konfigurasi ini.
+    /// The glyphon/cosmic-text family for this configuration.
     pub(crate) fn glyphon_family(&self) -> glyphon::Family<'_> {
         match &self.family {
             Some(name) => glyphon::Family::Name(name),
@@ -68,15 +68,15 @@ impl FontConfig {
     }
 }
 
-/// Handle bersama ke satu `FontSystem` cosmic-text.
+/// Shared handle to one cosmic-text `FontSystem`.
 ///
-/// Clone murah (satu `Arc`); semua clone menunjuk sistem font yang
-/// sama persis. Interior mutability memakai `Mutex` karena
-/// shaping butuh `&mut FontSystem`, sedangkan
-/// [`TextMeasurer::measure`] menerima `&self` dan trait object core
-/// mensyaratkan `Send`. Lock hanya dipegang selama satu shaping /
-/// satu segmen render teks, tidak pernah melintasi pemanggilan
-/// closure UI pengguna.
+/// Cloning is cheap (one `Arc`); all clones point at exactly the same
+/// font system. Interior mutability uses a `Mutex` because
+/// shaping needs `&mut FontSystem`, while
+/// [`TextMeasurer::measure`] takes `&self` and the core trait object
+/// requires `Send`. The lock is held only for one shaping /
+/// one text-render segment, never across a call into the user's
+/// UI closure.
 #[derive(Clone)]
 pub struct SharedFontSystem {
     inner: Arc<Mutex<glyphon::FontSystem>>,
@@ -92,8 +92,8 @@ impl std::fmt::Debug for SharedFontSystem {
 }
 
 impl SharedFontSystem {
-    /// Memuat font sistem sekali. Ini operasi yang relatif mahal
-    /// (memindai font terpasang); buat satu dan clone handle-nya.
+    /// Loads system fonts once. This is a relatively expensive operation
+    /// (scanning installed fonts); create one and clone the handle.
     pub fn new() -> Self {
         let font_system = glyphon::FontSystem::new();
         let has_fonts = font_system.db().faces().next().is_some();
@@ -103,22 +103,22 @@ impl SharedFontSystem {
         }
     }
 
-    /// Apakah ada minimal satu font sistem yang dapat dipakai.
-    /// `false` berarti pengukuran jatuh ke aproksimasi core dan
-    /// renderer tidak akan menemukan glyph untuk digambar.
+    /// Whether there is at least one usable system font.
+    /// `false` means measurement falls back to the core approximation and
+    /// the renderer will not find glyphs to draw.
     pub fn has_fonts(&self) -> bool {
         self.has_fonts
     }
 
-    /// Membuat measurer yang berbagi sistem font ini.
+    /// Creates a measurer that shares this font system.
     pub fn measurer(&self, config: FontConfig) -> CosmicTextMeasurer {
         CosmicTextMeasurer::new(self.clone(), config)
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, glyphon::FontSystem> {
-        // Mutex poisoned hanya bila thread lain panic saat shaping;
-        // pulihkan isinya daripada ikut panic — teks tidak boleh
-        // menjatuhkan aplikasi (kontrak butir 4).
+        // The mutex is poisoned only if another thread panicked while shaping;
+        // recover its contents rather than panicking too — text must not
+        // bring down the application (contract item 4).
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -136,15 +136,15 @@ impl Default for SharedFontSystem {
     }
 }
 
-/// Membentuk buffer cosmic-text persis seperti yang digambar
-/// renderer: metrik em `font_size_px`, line height
-/// `font_size_px * LINE_HEIGHT_SCALE`, lebar tak dibatasi (core
-/// tidak melakukan wrapping), shaping lanjutan.
+/// Builds a cosmic-text buffer exactly as the renderer draws it:
+/// em metric `font_size_px`, line height
+/// `font_size_px * LINE_HEIGHT_SCALE`, unbounded width (the core
+/// does not wrap), advanced shaping.
 ///
-/// Measurer memanggilnya dengan ukuran logis, renderer dengan
-/// ukuran fisik (logis × `pixels_per_point`); advance cosmic-text
-/// berskala linear terhadap ukuran, jadi lebar ukur logis × skala
-/// sama dengan lebar gambar fisik dalam toleransi pembulatan.
+/// The measurer calls it with logical sizes, the renderer with
+/// physical sizes (logical × `pixels_per_point`); cosmic-text advance
+/// scales linearly with size, so logical measured width × scale
+/// equals physical drawn width within rounding tolerance.
 pub(crate) fn shape_buffer(
     font_system: &mut glyphon::FontSystem,
     text: &str,
@@ -167,8 +167,8 @@ pub(crate) fn shape_buffer(
     buffer
 }
 
-/// Lebar advance + jumlah baris hasil shaping satu buffer.
-/// Inilah angka yang sama-sama dilihat measurer dan renderer.
+/// Advance width + line count from shaping one buffer.
+/// These are the numbers both the measurer and the renderer see.
 pub(crate) fn shaped_size(buffer: &glyphon::Buffer, font_size_px: f32) -> Vec2 {
     let mut width = 0.0_f32;
     let mut lines = 0usize;
@@ -187,18 +187,18 @@ struct MeasureCache {
     misses: u64,
 }
 
-/// [`TextMeasurer`] asli berbasis cosmic-text, berbagi
-/// [`SharedFontSystem`] dengan renderer glyphon.
+/// Real cosmic-text-based [`TextMeasurer`], sharing a
+/// [`SharedFontSystem`] with the glyphon renderer.
 ///
-/// Pasang ke core lewat `gui.set_text_measurer(measurer)` — runner
-/// [`crate::app`] melakukannya otomatis. Clone berbagi cache dan
-/// sistem font yang sama.
+/// Install it into the core via `gui.set_text_measurer(measurer)` — the
+/// [`crate::app`] runner does this automatically. Clones share the same
+/// cache and font system.
 ///
-/// Bila tidak ada font sistem ([`SharedFontSystem::has_fonts`]
-/// `false`), pengukuran jatuh ke [`ApproxTextMeasurer`] core untuk
-/// lebarnya, dengan tinggi kotak baris tetap
-/// `font_size * LINE_HEIGHT_SCALE` agar konsisten dengan renderer;
-/// keadaan itu dapat diperiksa lewat [`Self::is_fallback`].
+/// If there are no system fonts ([`SharedFontSystem::has_fonts`]
+/// `false`), measurement falls back to the core [`ApproxTextMeasurer`] for
+/// its width, with the line-box height kept at
+/// `font_size * LINE_HEIGHT_SCALE` to stay consistent with the renderer;
+/// that state can be checked via [`Self::is_fallback`].
 #[derive(Clone)]
 pub struct CosmicTextMeasurer {
     fonts: SharedFontSystem,
@@ -216,7 +216,7 @@ impl std::fmt::Debug for CosmicTextMeasurer {
 }
 
 impl CosmicTextMeasurer {
-    /// Measurer di atas sistem font bersama `fonts`.
+    /// Measurer on top of the shared font system `fonts`.
     pub fn new(fonts: SharedFontSystem, config: FontConfig) -> Self {
         Self {
             fonts,
@@ -225,39 +225,39 @@ impl CosmicTextMeasurer {
         }
     }
 
-    /// Measurer mandiri dengan sistem fontnya sendiri.
+    /// Standalone measurer with its own font system.
     ///
-    /// Lebih baik memakai [`SharedFontSystem`] yang sama dengan
-    /// renderer (runner melakukannya); konstruktor ini untuk
-    /// pemakaian di luar runner, mis. test atau backend kustom yang
-    /// hanya butuh pengukuran.
+    /// Prefer using the same [`SharedFontSystem`] as the
+    /// renderer (the runner does); this constructor is for
+    /// use outside the runner, e.g. tests or a custom backend that
+    /// only needs measurement.
     pub fn with_system_fonts(config: FontConfig) -> Self {
         Self::new(SharedFontSystem::new(), config)
     }
 
-    /// Apakah measurer ini jatuh ke aproksimasi core karena tidak
-    /// ada font sistem yang dapat dipakai.
+    /// Whether this measurer falls back to the core approximation because
+    /// there are no usable system fonts.
     pub fn is_fallback(&self) -> bool {
         !self.fonts.has_fonts()
     }
 
-    /// Konfigurasi font measurer ini.
+    /// This measurer's font configuration.
     pub fn config(&self) -> &FontConfig {
         &self.config
     }
 
-    /// Handle sistem font bersama di balik measurer ini.
+    /// The shared font-system handle behind this measurer.
     pub fn font_system(&self) -> &SharedFontSystem {
         &self.fonts
     }
 
-    /// Jumlah entri cache pengukuran saat ini (maksimum 512).
+    /// Current number of measurement-cache entries (maximum 512).
     pub fn cache_len(&self) -> usize {
         self.lock_cache().entries.len()
     }
 
-    /// Statistik cache `(hit, miss)` sejak measurer dibuat.
-    /// Clone berbagi statistik yang sama.
+    /// Cache statistics `(hits, misses)` since the measurer was created.
+    /// Clones share the same statistics.
     pub fn cache_stats(&self) -> (u64, u64) {
         let cache = self.lock_cache();
         (cache.hits, cache.misses)
@@ -294,9 +294,9 @@ impl TextMeasurer for CosmicTextMeasurer {
             }
             cache.misses += 1;
         }
-        // Shaping di luar lock cache: lock font dan lock cache
-        // tidak pernah dipegang bersamaan, jadi tidak ada urutan
-        // lock yang bisa deadlock dengan renderer.
+        // Shaping outside the cache lock: the font lock and the cache lock
+        // are never held at the same time, so there is no lock ordering
+        // that could deadlock with the renderer.
         let size = self.measure_uncached(text, font_size);
         let mut cache = self.lock_cache();
         if cache.entries.len() >= MEASURE_CACHE_CAPACITY {
@@ -312,8 +312,8 @@ mod tests {
     use super::*;
     use std::sync::OnceLock;
 
-    /// Satu sistem font untuk semua test modul ini: memuat font
-    /// sistem berulang kali mahal dan tidak perlu.
+    /// One font system for all tests in this module: loading system
+    /// fonts repeatedly is expensive and unnecessary.
     fn shared() -> SharedFontSystem {
         static FONTS: OnceLock<SharedFontSystem> = OnceLock::new();
         FONTS.get_or_init(SharedFontSystem::new).clone()
@@ -339,9 +339,9 @@ mod tests {
         assert!(short.x > 0.0, "lebar harus positif: {short:?}");
         assert!(long.x > short.x, "{long:?} harus > {short:?}");
         assert!(big.x > short.x, "{big:?} harus > {short:?}");
-        // Advance berskala (kurang lebih) linear terhadap ukuran:
-        // inilah yang membuat ukur logis konsisten dengan gambar
-        // fisik pada skala DPI berapa pun.
+        // Advance scales (roughly) linearly with size:
+        // this is what makes logical measurement consistent with physical
+        // drawing at any DPI scale.
         assert!(
             (big.x - short.x * 2.0).abs() <= 1.0,
             "skala 2x: {} vs {}",
@@ -355,13 +355,13 @@ mod tests {
     fn proportional_widths_when_real_font_available() {
         let m = measurer();
         if m.is_fallback() {
-            // Mesin tanpa font: aproksimasi core memang memberi
-            // lebar sama per karakter; jangan pura-pura proporsional.
+            // Machine without fonts: the core approximation does give
+            // the same width per character; do not pretend to be proportional.
             assert_eq!(m.measure("iiii", 16.0).x, m.measure("WWWW", 16.0).x);
             return;
         }
-        // Font asli proporsional: 'i' jauh lebih sempit dari 'W'.
-        // Aproksimasi lama memberi keduanya lebar yang sama.
+        // A real proportional font: 'i' is much narrower than 'W'.
+        // The old approximation gave both the same width.
         let narrow = m.measure("iiii", 16.0).x;
         let wide = m.measure("WWWW", 16.0).x;
         assert!(wide > narrow * 1.5, "W={wide} i={narrow}");
@@ -369,13 +369,13 @@ mod tests {
 
     #[test]
     fn measure_matches_shaped_buffer_width() {
-        // Bukti konsistensi ukur vs gambar: lebar measurer sama
-        // dengan line_w buffer yang dibentuk helper shaping yang
-        // sama dengan renderer, pada ukuran logis maupun fisik.
+        // Proof of measure-vs-draw consistency: the measurer's width equals
+        // the line_w of a buffer built by the same shaping helper as
+        // the renderer, at both logical and physical sizes.
         let fonts = shared();
         let m = fonts.measurer(FontConfig::default());
         if m.is_fallback() {
-            return; // tidak ada glyph untuk dibandingkan
+            return; // no glyphs to compare against
         }
         for (text, size) in [
             ("Halo FoxGui", 16.0),
@@ -392,7 +392,7 @@ mod tests {
                 measured.x,
                 shaped.x
             );
-            // Baseline berada di dalam kotak baris yang dilaporkan.
+            // The baseline lies inside the reported line box.
             for run in buffer.layout_runs() {
                 assert!(run.line_top >= 0.0);
                 assert!(
@@ -414,10 +414,10 @@ mod tests {
         let (hits, misses) = m.cache_stats();
         assert_eq!(misses, 1);
         assert_eq!(hits, 1);
-        // Ukuran berbeda adalah entri berbeda.
+        // A different size is a different entry.
         let _ = m.measure("Tombol", 20.0);
         assert_eq!(m.cache_stats().1, 2);
-        // Cache tidak tumbuh tanpa batas walau teks unik terus datang.
+        // The cache does not grow without bound even as unique texts keep coming.
         for i in 0..(MEASURE_CACHE_CAPACITY + 50) {
             let _ = m.measure(&format!("teks unik {i}"), 16.0);
         }
@@ -426,8 +426,8 @@ mod tests {
 
     #[test]
     fn fallback_measurer_uses_core_approximation() {
-        // Sistem font kosong yang dipaksa: has_fonts false tanpa
-        // bergantung pada mesin test benar-benar tanpa font.
+        // A forced empty font system: has_fonts false without
+        // depending on the test machine actually having no fonts.
         let fonts = SharedFontSystem {
             inner: Arc::new(Mutex::new(glyphon::FontSystem::new())),
             has_fonts: false,

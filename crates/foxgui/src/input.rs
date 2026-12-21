@@ -1,25 +1,25 @@
-//! Input satu frame yang diserahkan platform/backend ke core.
+//! One frame of input handed by the platform/backend to the core.
 //!
-//! Core FoxGui tidak tahu apa-apa tentang winit, SDL, atau sistem operasi.
-//! Backend menerjemahkan event platform menjadi [`Input`], lalu
-//! menyerahkannya ke [`crate::FoxGui::begin_frame`]. Desain ini membuat
-//! core mudah diuji: test cukup menyusun `Input` secara manual.
+//! The FoxGui core knows nothing about winit, SDL, or the operating system.
+//! The backend translates platform events into [`Input`], then
+//! hands it to [`crate::FoxGui::begin_frame`]. This design makes the
+//! core easy to test: tests just construct `Input` manually.
 
 use crate::geometry::Vec2;
 
-/// Tombol mouse.
+/// Mouse buttons.
 ///
-/// `#[non_exhaustive]`: varian baru (mis. tombol samping) dapat
-/// ditambahkan tanpa breaking change. Kode yang `match` enum ini
-/// wajib menyediakan lengan wildcard `_`.
+/// `#[non_exhaustive]`: new variants (e.g. side buttons) may be
+/// added without a breaking change. Code that `match`es this enum
+/// must provide a wildcard `_` arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MouseButton {
-    /// Tombol kiri (utama).
+    /// Left (primary) button.
     Left,
-    /// Tombol kanan.
+    /// Right button.
     Right,
-    /// Tombol tengah / roda.
+    /// Middle / wheel button.
     Middle,
 }
 
@@ -33,33 +33,33 @@ impl MouseButton {
     }
 }
 
-/// Tombol keyboard dasar yang dikenali core.
+/// Basic keyboard keys recognized by the core.
 ///
-/// Daftar ini sengaja kecil untuk MVP; backend dapat memetakan tombol
-/// platform ke varian terdekat, dan karakter yang benar-benar diketik
-/// pengguna diserahkan lewat [`Input::text_input`].
+/// This list is deliberately small for the MVP; backends can map platform
+/// keys to the nearest variant, and the characters actually typed by the
+/// user are handed over via [`Input::text_input`].
 ///
-/// `#[non_exhaustive]`: daftar tombol akan bertambah. Kode yang
-/// `match` enum ini wajib menyediakan lengan wildcard `_` dan
-/// mengabaikan tombol yang tidak dikenalnya.
+/// `#[non_exhaustive]`: the key list will grow. Code that
+/// `match`es this enum must provide a wildcard `_` arm and
+/// ignore keys it does not recognize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Key {
-    /// Backspace: hapus karakter sebelum kursor.
+    /// Backspace: delete the character before the cursor.
     Backspace,
-    /// Delete: hapus karakter sesudah kursor.
+    /// Delete: delete the character after the cursor.
     Delete,
-    /// Panah kiri.
+    /// Left arrow.
     Left,
-    /// Panah kanan.
+    /// Right arrow.
     Right,
-    /// Panah atas.
+    /// Up arrow.
     Up,
-    /// Panah bawah.
+    /// Down arrow.
     Down,
-    /// Home: awal baris.
+    /// Home: start of line.
     Home,
-    /// End: akhir baris.
+    /// End: end of line.
     End,
     /// Enter / Return.
     Enter,
@@ -67,62 +67,62 @@ pub enum Key {
     Escape,
     /// Tab.
     Tab,
-    /// Spasi.
+    /// Space.
     Space,
 }
 
-/// Snapshot input untuk satu frame.
+/// An input snapshot for one frame.
 ///
-/// - `mouse_pressed` / `mouse_released` adalah event *edge* pada frame ini.
-/// - `mouse_down` adalah keadaan tombol saat ini (ditahan).
-/// - `scroll_delta.y` positif berarti pengguna menggulir ke bawah
-///   (konten bergerak naik), mengikuti konvensi roda mouse umum.
-/// - `text_input` berisi karakter yang diketik pada frame ini
-///   (sudah memperhitungkan layout keyboard oleh platform).
+/// - `mouse_pressed` / `mouse_released` are *edge* events on this frame.
+/// - `mouse_down` is the current button state (held down).
+/// - A positive `scroll_delta.y` means the user scrolled down
+///   (content moves up), following the common mouse wheel convention.
+/// - `text_input` contains the characters typed on this frame
+///   (already accounting for the platform keyboard layout).
 ///
-/// Semua posisi dan ukuran dalam **piksel logis** (logical points):
-/// asal di kiri-atas area gambar, sumbu X ke kanan, sumbu Y ke bawah.
-/// Backend mengonversi koordinat fisik platform menjadi logis dengan
-/// membaginya oleh [`Input::pixels_per_point`]; core tidak pernah
-/// mengalikan apa pun dengan faktor itu (lihat
+/// All positions and sizes are in **logical pixels** (logical points):
+/// origin at the top-left of the drawing area, X axis right, Y axis down.
+/// The backend converts physical platform coordinates to logical ones by
+/// dividing by [`Input::pixels_per_point`]; the core never
+/// multiplies anything by that factor (see
 /// `docs/backend-contract.md`).
 ///
-/// `#[non_exhaustive]`: field baru dapat ditambahkan tanpa breaking
-/// change. Karena itu `Input` tidak dapat dikonstruksi dengan struct
-/// literal di luar crate ini; mulai dari [`Input::default`] atau
-/// [`Input::new`], lalu ubah field-nya (semua field tetap publik).
+/// `#[non_exhaustive]`: new fields may be added without a breaking
+/// change. Therefore `Input` cannot be constructed with a struct
+/// literal outside this crate; start from [`Input::default`] or
+/// [`Input::new`], then modify its fields (all fields remain public).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Input {
-    /// Posisi mouse dalam piksel logis, asal kiri-atas.
+    /// Mouse position in logical pixels, top-left origin.
     pub mouse_pos: Vec2,
-    /// Tombol yang sedang ditahan: `[kiri, kanan, tengah]`.
+    /// Buttons currently held down: `[left, right, middle]`.
     pub mouse_down: [bool; 3],
-    /// Tombol yang baru ditekan pada frame ini.
+    /// Buttons newly pressed on this frame.
     pub mouse_pressed: [bool; 3],
-    /// Tombol yang baru dilepas pada frame ini.
+    /// Buttons newly released on this frame.
     pub mouse_released: [bool; 3],
-    /// Delta gulir frame ini. `y` positif = gulir ke bawah.
+    /// This frame's scroll delta. Positive `y` = scroll down.
     pub scroll_delta: Vec2,
-    /// Tombol keyboard yang baru ditekan pada frame ini.
+    /// Keyboard keys newly pressed on this frame.
     pub keys_pressed: Vec<Key>,
-    /// Tombol keyboard yang sedang ditahan.
+    /// Keyboard keys currently held down.
     pub keys_down: Vec<Key>,
-    /// Karakter teks yang diketik pada frame ini.
+    /// Text characters typed on this frame.
     pub text_input: String,
-    /// Durasi frame sebelumnya dalam detik.
+    /// Duration of the previous frame in seconds.
     pub delta_time: f32,
-    /// Ukuran area gambar dalam piksel logis.
+    /// Drawing area size in logical pixels.
     pub window_size: Vec2,
-    /// Faktor skala DPI: berapa piksel fisik per satu piksel logis
-    /// (mis. `2.0` pada layar Retina/HiDPI, `1.0` pada layar biasa).
+    /// DPI scale factor: how many physical pixels per logical pixel
+    /// (e.g. `2.0` on a Retina/HiDPI display, `1.0` on a regular display).
     ///
-    /// Backend mengisinya dari platform dan mengonversi event fisik
-    /// menjadi logis sebelum menyerahkan `Input` ini. Core hanya
-    /// meneruskannya ke [`crate::DrawData::pixels_per_point`] agar
-    /// renderer dapat mengalikan koordinat logis menjadi fisik tepat
-    /// satu kali. Nilai tidak berhingga atau tidak positif disanitasi
-    /// core menjadi `1.0` di `begin_frame`.
+    /// The backend fills it in from the platform and converts physical events
+    /// to logical ones before handing over this `Input`. The core only
+    /// forwards it to [`crate::DrawData::pixels_per_point`] so the
+    /// renderer can multiply logical coordinates into physical ones exactly
+    /// once. Non-finite or non-positive values are sanitized by the
+    /// core to `1.0` in `begin_frame`.
     pub pixels_per_point: f32,
 }
 
@@ -133,7 +133,7 @@ impl Default for Input {
 }
 
 impl Input {
-    /// Input kosong untuk area gambar berukuran `window_size`.
+    /// Empty input for a drawing area of size `window_size`.
     pub fn new(window_size: Vec2) -> Self {
         Self {
             mouse_pos: Vec2::new(-1.0, -1.0),
@@ -150,34 +150,34 @@ impl Input {
         }
     }
 
-    /// Apakah tombol mouse sedang ditahan.
+    /// Whether the mouse button is currently held down.
     pub fn is_mouse_down(&self, button: MouseButton) -> bool {
         self.mouse_down[button.index()]
     }
 
-    /// Apakah tombol mouse baru ditekan pada frame ini.
+    /// Whether the mouse button was newly pressed on this frame.
     pub fn is_mouse_pressed(&self, button: MouseButton) -> bool {
         self.mouse_pressed[button.index()]
     }
 
-    /// Apakah tombol mouse baru dilepas pada frame ini.
+    /// Whether the mouse button was newly released on this frame.
     pub fn is_mouse_released(&self, button: MouseButton) -> bool {
         self.mouse_released[button.index()]
     }
 
-    /// Apakah tombol keyboard baru ditekan pada frame ini.
+    /// Whether the keyboard key was newly pressed on this frame.
     pub fn is_key_pressed(&self, key: Key) -> bool {
         self.keys_pressed.contains(&key)
     }
 
-    /// Apakah tombol keyboard sedang ditahan.
+    /// Whether the keyboard key is currently held down.
     pub fn is_key_down(&self, key: Key) -> bool {
         self.keys_down.contains(&key)
     }
 
-    /// Faktor skala DPI yang efektif: [`Input::pixels_per_point`]
-    /// setelah sanitasi (nilai tidak berhingga/tidak positif menjadi
-    /// `1.0`). Inilah nilai yang dipakai dan diteruskan core.
+    /// The effective DPI scale factor: [`Input::pixels_per_point`]
+    /// after sanitization (non-finite/non-positive values become
+    /// `1.0`). This is the value the core uses and forwards.
     pub fn effective_pixels_per_point(&self) -> f32 {
         if self.pixels_per_point.is_finite() && self.pixels_per_point > 0.0 {
             self.pixels_per_point
@@ -186,48 +186,48 @@ impl Input {
         }
     }
 
-    /// Mengembalikan input yang sama dengan faktor skala DPI tertentu.
-    /// Nilai tidak valid disanitasi saat frame dimulai (lihat
+    /// Return the same input with a given DPI scale factor.
+    /// Invalid values are sanitized when the frame starts (see
     /// [`Input::effective_pixels_per_point`]).
     pub fn with_pixels_per_point(mut self, pixels_per_point: f32) -> Self {
         self.pixels_per_point = pixels_per_point;
         self
     }
 
-    /// Mengembalikan input yang sama dengan posisi mouse tertentu.
-    /// Berguna untuk backend dan test: `Input::default().with_mouse_pos(pos)`.
+    /// Return the same input with a given mouse position.
+    /// Useful for backends and tests: `Input::default().with_mouse_pos(pos)`.
     pub fn with_mouse_pos(mut self, pos: Vec2) -> Self {
         self.mouse_pos = pos;
         self
     }
 
-    /// Mengembalikan input yang sama dengan delta scroll tertentu.
+    /// Return the same input with a given scroll delta.
     pub fn with_scroll_delta(mut self, delta: Vec2) -> Self {
         self.scroll_delta = delta;
         self
     }
 
-    /// Mengembalikan input yang sama dengan teks yang diketik tertentu.
+    /// Return the same input with given typed text.
     pub fn with_text_input(mut self, text: impl Into<String>) -> Self {
         self.text_input = text.into();
         self
     }
 
-    /// Mengembalikan input yang sama dengan satu tombol keyboard
-    /// yang baru ditekan.
+    /// Return the same input with one keyboard key
+    /// newly pressed.
     pub fn with_key_pressed(mut self, key: Key) -> Self {
         self.keys_pressed.push(key);
         self
     }
 
-    /// Menandai tombol mouse sebagai ditekan pada frame ini
-    /// (juga mengeset keadaan ditahan). Berguna untuk backend dan test.
+    /// Mark a mouse button as pressed on this frame
+    /// (also sets the held state). Useful for backends and tests.
     pub fn press_mouse(&mut self, button: MouseButton) {
         self.mouse_pressed[button.index()] = true;
         self.mouse_down[button.index()] = true;
     }
 
-    /// Menandai tombol mouse sebagai dilepas pada frame ini.
+    /// Mark a mouse button as released on this frame.
     pub fn release_mouse(&mut self, button: MouseButton) {
         self.mouse_released[button.index()] = true;
         self.mouse_down[button.index()] = false;

@@ -1,57 +1,57 @@
-//! Gaya visual: warna, ukuran font, spacing, rounding, dan border.
+//! Visual style: colors, font size, spacing, rounding, and borders.
 //!
-//! [`Style`] adalah data biasa yang dimiliki [`crate::FoxGui`]; pengguna
-//! dapat mengubahnya kapan saja lewat `gui.style_mut()` dan perubahan
-//! berlaku mulai widget berikutnya yang digambar.
+//! [`Style`] is plain data owned by [`crate::FoxGui`]; users
+//! can change it at any time via `gui.style_mut()`, and changes
+//! take effect from the next widget drawn.
 
 use crate::geometry::Vec2;
 
-/// Warna RGBA 8-bit per kanal, dalam ruang warna **sRGB** dengan
-/// alpha **lurus** (straight, bukan premultiplied).
+/// An RGBA color, 8 bits per channel, in the **sRGB** color space with
+/// **straight** alpha (not premultiplied).
 ///
-/// Artinya: kanal `r`/`g`/`b` adalah nilai ter-encode sRGB seperti
-/// warna web/CSS, dan tidak dikalikan alpha. Backend yang merender ke
-/// target sRGB dapat memakainya apa adanya; backend dengan pipeline
-/// linear harus mengonversi RGB ke linear (lihat
-/// [`Color::to_linear_f32_array`]) dan membiarkan alpha apa adanya.
-/// Blending yang diharapkan adalah src-alpha standar
-/// (`src.rgb * src.a + dst.rgb * (1 - src.a)`) dalam urutan gambar.
-/// Kontrak lengkapnya ada di `docs/backend-contract.md`.
+/// That means: the `r`/`g`/`b` channels are sRGB-encoded values like
+/// web/CSS colors, and are not multiplied by alpha. A backend rendering to
+/// an sRGB target can use them as-is; a backend with a linear pipeline
+/// must convert RGB to linear (see
+/// [`Color::to_linear_f32_array`]) and leave alpha as-is.
+/// The expected blending is standard src-alpha
+/// (`src.rgb * src.a + dst.rgb * (1 - src.a)`) in drawing order.
+/// The full contract is in `docs/backend-contract.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
-    /// Kanal merah.
+    /// Red channel.
     pub r: u8,
-    /// Kanal hijau.
+    /// Green channel.
     pub g: u8,
-    /// Kanal biru.
+    /// Blue channel.
     pub b: u8,
-    /// Kanal alpha (255 = opak).
+    /// Alpha channel (255 = opaque).
     pub a: u8,
 }
 
 impl Color {
-    /// Warna transparan penuh.
+    /// Fully transparent color.
     pub const TRANSPARENT: Self = Self::rgba(0, 0, 0, 0);
-    /// Putih opak.
+    /// Opaque white.
     pub const WHITE: Self = Self::rgb(255, 255, 255);
-    /// Hitam opak.
+    /// Opaque black.
     pub const BLACK: Self = Self::rgb(0, 0, 0);
 
-    /// Membuat warna RGB opak.
+    /// Create an opaque RGB color.
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b, a: 255 }
     }
 
-    /// Membuat warna RGBA.
+    /// Create an RGBA color.
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
     }
 
-    /// Representasi `[r, g, b, a]` sebagai float `0.0..=1.0`.
+    /// The `[r, g, b, a]` representation as floats `0.0..=1.0`.
     ///
-    /// RGB tetap **ter-encode sRGB** (tanpa konversi gamma) dan alpha
-    /// lurus, persis seperti nilai kanal asalnya. Untuk pipeline
-    /// linear gunakan [`Color::to_linear_f32_array`].
+    /// RGB stays **sRGB-encoded** (no gamma conversion) and alpha
+    /// straight, exactly like the original channel values. For a linear
+    /// pipeline use [`Color::to_linear_f32_array`].
     pub fn to_f32_array(self) -> [f32; 4] {
         [
             f32::from(self.r) / 255.0,
@@ -61,13 +61,13 @@ impl Color {
         ]
     }
 
-    /// Representasi `[r, g, b, a]` float dengan RGB dikonversi dari
-    /// sRGB ke **linear** (fungsi transfer sRGB standar), alpha lurus
-    /// apa adanya di `0.0..=1.0`.
+    /// The `[r, g, b, a]` float representation with RGB converted from
+    /// sRGB to **linear** (the standard sRGB transfer function), straight alpha
+    /// as-is in `0.0..=1.0`.
     ///
-    /// Ini bentuk yang dibutuhkan backend GPU dengan framebuffer
-    /// linear/sRGB: warna di-blend dalam ruang linear, lalu perangkat
-    /// meng-encode hasilnya kembali ke sRGB saat menampilkan.
+    /// This is the form a GPU backend with a linear/sRGB framebuffer
+    /// needs: colors are blended in linear space, then the device
+    /// re-encodes the result to sRGB when displaying.
     pub fn to_linear_f32_array(self) -> [f32; 4] {
         fn srgb_to_linear(channel: u8) -> f32 {
             let c = f32::from(channel) / 255.0;
@@ -86,36 +86,36 @@ impl Color {
     }
 }
 
-/// Palet warna widget.
+/// The widget color palette.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
-    /// Warna teks utama.
+    /// Main text color.
     pub text: Color,
-    /// Latar window/panel.
+    /// Window/panel background.
     pub window_bg: Color,
-    /// Latar title bar window.
+    /// Window title bar background.
     pub title_bg: Color,
-    /// Latar tombol normal.
+    /// Normal button background.
     pub button: Color,
-    /// Latar tombol saat hover.
+    /// Button background when hovered.
     pub button_hovered: Color,
-    /// Latar tombol saat ditekan.
+    /// Button background when pressed.
     pub button_active: Color,
-    /// Latar field (checkbox, slider track, input teks).
+    /// Field background (checkbox, slider track, text input).
     pub frame_bg: Color,
-    /// Latar field saat hover.
+    /// Field background when hovered.
     pub frame_hovered: Color,
-    /// Warna aksen: tanda centang, grab slider, kursor teks.
+    /// Accent color: check mark, slider grab, text cursor.
     pub accent: Color,
-    /// Warna garis pemisah.
+    /// Separator line color.
     pub separator: Color,
-    /// Warna border window dan field.
+    /// Window and field border color.
     pub border: Color,
 }
 
 impl Default for Colors {
     fn default() -> Self {
-        // Tema gelap yang netral dan mudah dibaca.
+        // A neutral, easy-to-read dark theme.
         Self {
             text: Color::rgb(235, 238, 245),
             window_bg: Color::rgba(32, 35, 43, 245),
@@ -132,22 +132,22 @@ impl Default for Colors {
     }
 }
 
-/// Seluruh parameter gaya visual FoxGui.
+/// All FoxGui visual style parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
-    /// Palet warna.
+    /// Color palette.
     pub colors: Colors,
-    /// Ukuran font dalam piksel logis.
+    /// Font size in logical pixels.
     pub font_size: f32,
-    /// Jarak antar-widget: `x` horizontal, `y` vertikal.
+    /// Spacing between widgets: `x` horizontal, `y` vertical.
     pub item_spacing: Vec2,
-    /// Padding di dalam window (antara tepi window dan konten).
+    /// Padding inside a window (between the window edge and content).
     pub window_padding: Vec2,
-    /// Padding di dalam frame widget (mis. tombol).
+    /// Padding inside a widget frame (e.g. a button).
     pub frame_padding: Vec2,
-    /// Radius sudut membulat untuk rect widget dan window.
+    /// Corner rounding radius for widget and window rects.
     pub rounding: f32,
-    /// Ketebalan border; `0.0` berarti tanpa border.
+    /// Border thickness; `0.0` means no border.
     pub border_width: f32,
 }
 
@@ -166,17 +166,17 @@ impl Default for Style {
 }
 
 impl Style {
-    /// Tinggi satu baris frame widget (teks + padding vertikal).
+    /// Height of one widget frame row (text + vertical padding).
     pub fn frame_height(&self) -> f32 {
         self.font_size + self.frame_padding.y * 2.0
     }
 
-    /// Menyanitasi nilai numerik style di tempat: nilai tidak
-    /// berhingga atau negatif menjadi nilai aman terdekat
-    /// (`font_size` minimal 1, sisanya minimal 0). Dipanggil core di
-    /// `begin_frame`, sehingga style yang diubah pengguna lewat
-    /// field publik tidak dapat menghasilkan geometri negatif/NaN
-    /// yang membingungkan (temuan S5 review arsitektur).
+    /// Sanitize the style's numeric values in place: non-finite or
+    /// negative values become the nearest safe value
+    /// (`font_size` at least 1, the rest at least 0). Called by the core in
+    /// `begin_frame`, so a style modified by the user through public
+    /// fields cannot produce negative/NaN geometry that would be
+    /// confusing (finding S5 of the architecture review).
     pub(crate) fn sanitize(&mut self) {
         fn non_negative(value: f32) -> f32 {
             if value.is_finite() {

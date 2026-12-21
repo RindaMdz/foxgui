@@ -1,4 +1,4 @@
-//! Widget checkbox (kotak centang boolean).
+//! The checkbox widget (a boolean check box).
 
 use crate::context::FoxGui;
 use crate::draw::DrawCommand;
@@ -7,9 +7,9 @@ use crate::id::split_label;
 use crate::response::Response;
 
 impl FoxGui {
-    /// Menampilkan checkbox yang mengikat nilai `value` milik aplikasi.
+    /// Show a checkbox bound to the application's `value`.
     ///
-    /// Klik membalik nilai dan mengeset [`Response::changed`].
+    /// Clicking toggles the value and sets [`Response::changed`].
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> Response {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);
@@ -46,7 +46,7 @@ impl FoxGui {
         });
 
         if *value {
-            // Tanda centang sebagai dua segmen garis.
+            // The check mark as two line segments.
             let p = box_rect.min;
             let s = box_size;
             let mid = Vec2::new(p.x + s * 0.42, p.y + s * 0.72);

@@ -1,161 +1,195 @@
 # Changelog
 
-Semua perubahan penting FoxGui dicatat di file ini.
-Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/),
-dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
+All notable changes to FoxGui are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Ditambahkan
+### Added
 
-- **Widget & polish window** (Tahap 4): window dapat di-collapse
-  (chevron kanan title bar atau klik ganda title bar; konten
-  collapsed tidak digambar/tidak interaktif, `begin()` tetap `true`),
-  di-resize dari tepi kanan/bawah/sudut kanan-bawah dengan ukuran
-  persisten dan batas minimum `MIN_WINDOW_SIZE`, dan memiliki
-  scrollbar vertikal (thumb proporsional dapat diseret, klik track
-  melompat halaman) yang tampil hanya saat konten melebihi viewport.
-  Scroll roda mouse kini ter-clamp ke batas konten terukur. API baru:
-  `WindowBuilder::initial_position`/`initial_size` (nilai awal yang
-  kemudian dimiliki pengguna), `WindowBuilder::collapsed`/
-  `default_collapsed`, `FoxGui::is_window_collapsed`/
-  `set_window_collapsed`, `FoxGui::with_id`/`with_id_index`, dan
-  `DrawData::mouse_cursor` (`MouseCursor`: core meminta bentuk
-  kursor — resize/I-beam — backend menerapkannya; runner winit
-  sudah melakukannya).
+- **Grapheme-cluster text cursor** (decision S3): `text_input`
+  arrows, Backspace, and Delete move/remove whole grapheme
+  clusters (combining accents, ZWJ emoji, flags, skin tones,
+  keycaps, CRLF), and mouse clicks place the cursor on the nearest
+  cluster boundary. Segmentation is a small home-grown practical
+  subset of UAX #29 in the core (`grapheme.rs`) — no new
+  dependency, so the core stays dependency-free; complex-script
+  rules are approximated.
+- **Bilingual documentation** (decision D8): `README.md` is now
+  English with `README.id.md` as the Indonesian companion (linked
+  at the top of both); code doc comments in both crates are in
+  English; `CHANGELOG.md` and `CONTRIBUTING.md` are in English as
+  public documents; internal `docs/*.md` stay in Indonesian.
 
-- **Metrik teks asli + font atlas glyphon** (Tahap 3):
-  `CosmicTextMeasurer` di backend wgpu berbagi satu `FontSystem`
-  cosmic-text yang sama dengan renderer glyphon dan membentuk
-  buffer shaping lewat helper yang sama, jadi lebar yang diukur
-  layout core sama dengan lebar yang digambar; tinggi kotak baris
-  `font_size * 1.2` di kedua sisi, hasil ukur di-cache per
-  teks+ukuran (batas 512 entri). Runner memasangnya otomatis
-  sebelum frame pertama; keluarga font dipilih lewat
-  `AppConfig::font_family` (preferensi, fallback font cosmic-text
-  bila tidak terpasang). Tanpa font sistem, pengukuran jatuh ke
-  aproksimasi core dan tidak panic; tidak ada font bundel.
-  `SharedFontSystem`, `FontConfig`, dan `LINE_HEIGHT_SCALE`
-  diekspor backend; `WgpuRenderer::with_text`/`text_measurer`
-  untuk pemakaian di luar runner.
-- **Backend wgpu + winit** (`crates/foxgui-backend-wgpu`, Tahap 2):
-  runner window + frame loop, penerjemahan event winit menjadi
-  `Input` (koordinat fisik dibagi skala DPI, scroll, keyboard, teks),
-  dan renderer wgpu untuk `DrawData` sesuai
-  `docs/backend-contract.md` — rect membulat + border dalam, circle,
-  line butt-cap, clip scissor efektif, painter's order persis, warna
-  linear untuk target sRGB. Teks digambar glyphon (font sistem).
-  Demo interaktif: `cargo run -p foxgui-backend-wgpu --example demo_window`.
-- **Migrasi Cargo workspace**: core pindah utuh ke `crates/foxgui`
-  (API tidak berubah, tetap nol dependensi), versi dependensi bersama
-  di `workspace.dependencies` (wgpu 30 — dipilih karena glyphon 0.12
-  bergantung padanya — winit 0.30, glyphon 0.12).
+- **Closure window style is primary** (decision D2):
+  `gui.window("...").show(|gui| { ... })` is the style taught first
+  in the README and the main doctest; `begin()`/`window_end()`
+  remain fully supported as a documented alternative.
 
-- **Kontrak backend tertulis** di `docs/backend-contract.md` (Tahap 1,
-  menindaklanjuti S7/D5 review arsitektur): koordinat piksel logis
-  asal kiri-atas, pembagian kerja DPI, ruang warna sRGB dengan alpha
-  lurus, semantik border/rounding/line/teks/clip, urutan gambar, dan
-  aturan evolusi API.
-- `Input::pixels_per_point` (default `1.0`, disanitasi core) dan
-  `DrawData::pixels_per_point`: backend mengonversi event fisik ke
-  logis, core tidak mengalikan geometri apa pun, renderer mengalikan
-  geometri logis menjadi fisik tepat satu kali.
-- Trait `TextMeasurer` + `ApproxTextMeasurer` (modul `text`):
-  backend font memasang metrik sebenarnya lewat
-  `FoxGui::set_text_measurer` (closure juga diterima) dan seluruh
-  widget memakainya; aproksimasi bawaan tetap menjadi default.
-  `FoxGui::measure_text_at` untuk pengukuran pada ukuran tertentu.
-- `Color::to_linear_f32_array` untuk pipeline linear; dokumentasi
-  `Color` kini menegaskan sRGB + alpha lurus.
+- **Window widgets & polish** (Stage 4): windows can be collapsed
+  (chevron on the right of the title bar or double-clicking the title
+  bar; collapsed content is not drawn and not interactive, and
+  `begin()` still returns `true`), resized from the right/bottom
+  edges and the bottom-right corner with a persistent size and a
+  `MIN_WINDOW_SIZE` minimum bound, and have a vertical scrollbar
+  (proportional thumb that can be dragged, clicking the track jumps
+  by a page) shown only when the content exceeds the viewport.
+  Mouse-wheel scrolling is now clamped to the measured content
+  bounds. New APIs: `WindowBuilder::initial_position`/`initial_size`
+  (initial values that are then owned by the user),
+  `WindowBuilder::collapsed`/`default_collapsed`,
+  `FoxGui::is_window_collapsed`/`set_window_collapsed`,
+  `FoxGui::with_id`/`with_id_index`, and `DrawData::mouse_cursor`
+  (`MouseCursor`: the core requests a cursor shape — resize/I-beam —
+  and the backend applies it; the winit runner already does).
 
-### Diubah
+- **Real text metrics + glyphon font atlas** (Stage 3):
+  `CosmicTextMeasurer` in the wgpu backend shares the same
+  cosmic-text `FontSystem` as the glyphon renderer and builds
+  shaping buffers through the same helper, so the width measured by
+  the core layout matches the width that is drawn; line box height
+  is `font_size * 1.2` on both sides, and measurement results are
+  cached per text+size (512-entry limit). The runner installs it
+  automatically before the first frame; the font family is chosen
+  via `AppConfig::font_family` (a preference, with cosmic-text font
+  fallback if it is not installed). Without system fonts,
+  measurement falls back to the core approximation and does not
+  panic; there are no bundled fonts. `SharedFontSystem`,
+  `FontConfig`, and `LINE_HEIGHT_SCALE` are exported by the backend;
+  `WgpuRenderer::with_text`/`text_measurer` are for use outside the
+  runner.
+- **wgpu + winit backend** (`crates/foxgui-backend-wgpu`, Stage 2):
+  window runner + frame loop, translation of winit events into
+  `Input` (physical coordinates divided by the DPI scale, scroll,
+  keyboard, text), and a wgpu renderer for `DrawData` following
+  `docs/backend-contract.md` — rounded rects + inner borders,
+  circles, butt-cap lines, effective scissor clipping, exact
+  painter's order, linear colors for sRGB targets. Text is drawn
+  with glyphon (system fonts). Interactive demo:
+  `cargo run -p foxgui-backend-wgpu --example demo_window`.
+- **Cargo workspace migration**: the core moved intact to
+  `crates/foxgui` (API unchanged, still zero dependencies), with
+  shared dependency versions in `workspace.dependencies` (wgpu 30 —
+  chosen because glyphon 0.12 depends on it — winit 0.30,
+  glyphon 0.12).
 
-- `AppConfig` mendapat field `font_family: Option<String>` (bawaan
-  `None` = sans-serif sistem); konstruksi dengan `..Default::default()`
-  tidak berubah. Pemusatan vertikal teks `text_input` dan judul
-  window kini memakai tinggi kotak baris hasil pengukuran, bukan
-  `font_size`, agar konsisten dengan measurer font asli.
-- `DrawCommand`, `Key`, dan `MouseButton` kini `#[non_exhaustive]`:
-  kode yang `match` enum ini wajib lengan wildcard `_` (backend
-  mengabaikan varian yang belum dikenalnya).
-- `Input`, `DrawData`, dan `DrawSummary` kini `#[non_exhaustive]`:
-  `Input` dikonstruksi dari `Input::default()`/`Input::new(...)` lalu
-  field-nya diubah, bukan struct literal. Ini memungkinkan field baru
-  ditambahkan tanpa breaking change berikutnya.
-- **Guard lifecycle ditegakkan di semua build** (S1/D1): widget di
-  luar frame, `begin_frame` ganda, `end_frame` tanpa `begin_frame`,
-  `window_end` tanpa window terbuka, dan `pop_id`/layout yang tidak
-  seimbang kini panic dengan pesan jelas, bukan hanya `debug_assert`.
-  `WindowBuilder`, `Button`, dan `Label` kini `#[must_use]`, dan
-  kontrak `begin() == false` didefinisikan (tidak ada yang didorong,
-  `window_end` tidak boleh dipanggil).
+- **Written backend contract** in `docs/backend-contract.md`
+  (Stage 1, following up S7/D5 of the architecture review): logical
+  pixel coordinates with a top-left origin, the division of DPI
+  responsibilities, the sRGB color space with straight alpha,
+  border/rounding/line/text/clip semantics, draw order, and API
+  evolution rules.
+- `Input::pixels_per_point` (default `1.0`, sanitized by the core)
+  and `DrawData::pixels_per_point`: the backend converts physical
+  events to logical ones, the core does not multiply any geometry,
+  and the renderer multiplies logical geometry into physical
+  geometry exactly once.
+- `TextMeasurer` trait + `ApproxTextMeasurer` (`text` module): a
+  font backend installs real metrics via
+  `FoxGui::set_text_measurer` (closures are also accepted) and all
+  widgets use it; the built-in approximation remains the default.
+  `FoxGui::measure_text_at` for measuring at a specific size.
+- `Color::to_linear_f32_array` for linear pipelines; the `Color`
+  documentation now states sRGB + straight alpha explicitly.
 
-### Diperbaiki
+### Changed
 
-- Empat temuan kritis review arsitektur/API
-  (`docs/review-arsitektur-api.md`), masing-masing dengan test regresi
-  di `tests/critical_regressions.rs`:
-  - **K1** — State `active`/`focused` tidak lagi macet bila widget
-    hilang dari frame berikutnya (UI kondisional); pembersihan berbasis
-    last-seen frame di `end_frame`, sekalian garbage-collection state
-    window/kursor teks setelah 3600 frame tidak terlihat.
-  - **K2** — Model oklusi/z-order window: window teratas di bawah mouse
-    memenangkan klik dan scroll (gating susunan window frame
-    sebelumnya), widget di bawah window terhalang, dan
-    `wants_mouse_input()` benar di atas badan window.
-  - **K3** — Clip bersarang kini di-intersect; `PushClip` menerbitkan
-    clip efektif dan semantiknya untuk backend didefinisikan eksplisit,
-    pasangan push/pop selalu seimbang.
-  - **K4** — Slider tidak panic pada range terbalik/NaN/inf dan tidak
-    menghasilkan draw command NaN (semantik sanitasi didokumentasikan);
-    `slider_int` memakai aritmetika integer/`f64` sehingga nilai di
-    atas 2^24 tidak berubah diam-diam tanpa interaksi.
+- `AppConfig` gained a `font_family: Option<String>` field (default
+  `None` = system sans-serif); construction with
+  `..Default::default()` is unchanged. Vertical centering of
+  `text_input` text and window titles now uses the measured line
+  box height instead of `font_size`, for consistency with a real
+  font measurer.
+- `DrawCommand`, `Key`, and `MouseButton` are now
+  `#[non_exhaustive]`: code that `match`es these enums must include
+  a wildcard `_` arm (backends ignore variants they do not know
+  yet).
+- `Input`, `DrawData`, and `DrawSummary` are now
+  `#[non_exhaustive]`: `Input` is constructed from
+  `Input::default()`/`Input::new(...)` and then its fields are
+  modified, rather than via a struct literal. This allows new
+  fields to be added without a further breaking change.
+- **Lifecycle guards enforced in all builds** (S1/D1): widgets
+  outside a frame, double `begin_frame`, `end_frame` without
+  `begin_frame`, `window_end` without an open window, and
+  unbalanced `pop_id`/layout now panic with a clear message, not
+  just `debug_assert`. `WindowBuilder`, `Button`, and `Label` are
+  now `#[must_use]`, and the `begin() == false` contract is defined
+  (nothing is pushed, `window_end` must not be called).
 
-### Ditambahkan (perbaikan kritis)
+### Fixed
 
-- `Rect::intersection` untuk irisan dua rect (dasar clipping bersarang).
+- Four critical findings from the architecture/API review
+  (`docs/review-arsitektur-api.md`), each with a regression test in
+  `tests/critical_regressions.rs`:
+  - **K1** — `active`/`focused` state no longer gets stuck when a
+    widget disappears from the next frame (conditional UI); cleanup
+    is based on the last-seen frame in `end_frame`, including
+    garbage collection of window/text-cursor state after 3600
+    unseen frames.
+  - **K2** — Window occlusion/z-order model: the topmost window
+    under the mouse wins clicks and scrolling (gating based on the
+    previous frame's window ordering), widgets under a window are
+    blocked, and `wants_mouse_input()` is correct over a window
+    body.
+  - **K3** — Nested clips are now intersected; `PushClip` emits the
+    effective clip and its semantics for backends are defined
+    explicitly, and push/pop pairs are always balanced.
+  - **K4** — Sliders do not panic on reversed/NaN/inf ranges and do
+    not produce NaN draw commands (sanitization semantics are
+    documented); `slider_int` uses integer/`f64` arithmetic so
+    values above 2^24 do not change silently without interaction.
 
-### Diperbaiki (Tahap 4)
+### Added (critical fixes)
 
-- **S6** — Area label slider/text: klik label slider tidak lagi
-  melompatkan nilai ke maksimum (label hanya memberi fokus; nilai
-  berubah hanya bila seretan dimulai di track), klik label
-  `text_input` memberi fokus tanpa mengubah teks/kursor, dan hover
-  konsisten di seluruh rect widget termasuk label. Klik label
-  checkbox tetap men-toggle.
-- **S4 (sebagian)** — Window yang dibuka berurutan kini berjenjang
-  (cascade dari window yang sudah dikenal, bukan yang sedang
-  terbuka), dan seretan title bar di-clamp agar title bar selalu
-  dapat diraih di dalam area gambar.
-- **S5 (sebagian)** — Style numerik disanitasi di `begin_frame`
-  (font negatif/NaN tidak lagi menghasilkan geometri negatif),
-  kolom vertikal di dalam baris horizontal mengonsumsi lebar
-  kontennya, baris horizontal kosong tidak menambah spacing, dan
-  `set_cursor_pos` menyinkronkan titik awal layout.
-- **S2 (dokumentasi)** — Batasan widget kustom yang hanya dapat
-  mengomposisikan widget bawaan kini tertulis eksplisit.
+- `Rect::intersection` for the intersection of two rects (the basis
+  for nested clipping).
 
-### Direncanakan
+### Fixed (Stage 4)
 
-- Seleksi teks/clipboard/IME dan invalidasi redraw on-demand.
+- **S6** — Slider/text label areas: clicking a slider label no
+  longer jumps the value to the maximum (the label only gives
+  focus; the value changes only if the drag starts on the track),
+  clicking a `text_input` label gives focus without changing the
+  text/cursor, and hover is consistent across the whole widget rect
+  including the label. Clicking a checkbox label still toggles it.
+- **S4 (partial)** — Windows opened in sequence now cascade (from
+  already-known windows, not ones currently open), and title-bar
+  dragging is clamped so the title bar always remains reachable
+  within the draw area.
+- **S5 (partial)** — Numeric style values are sanitized in
+  `begin_frame` (negative/NaN fonts no longer produce negative
+  geometry), vertical columns inside a horizontal row consume their
+  content width, empty horizontal rows add no spacing, and
+  `set_cursor_pos` synchronizes the layout start point.
+- **S2 (documentation)** — The limitation that custom widgets can
+  only compose built-in widgets is now stated explicitly.
+
+### Planned
+
+- Text selection/clipboard/IME and on-demand redraw invalidation.
 
 ## [0.1.0] - 2026-12-21
 
-Rilis MVP pertama.
+First MVP release.
 
-### Ditambahkan
+### Added
 
-- Core immediate-mode GUI satu crate, tanpa dependensi eksternal,
-  tanpa `unsafe`, tanpa global state.
-- Frame lifecycle `begin_frame` / `end_frame` dengan output `DrawData`.
-- Input platform-agnostic: mouse, keyboard, teks, scroll, delta time,
-  ukuran window.
-- Widget: label, button, checkbox, slider, slider_int, text_input,
-  separator, window (title bar dapat diseret, clipping, scroll).
-- Layout vertikal/horizontal berbasis kursor, spacing, dan padding.
-- Sistem ID dengan hash deterministik, ID stack, dan pemisah `##`.
-- Style: warna RGBA, ukuran font, spacing, rounding, border.
-- Draw command: rect membulat + border, lingkaran, garis, teks, clipping.
-- Trait `Widget` untuk widget kustom lewat `gui.add(...)`.
-- Contoh headless: `hello_world`, `basic_widgets`, `demo`.
-- Unit test, integration test simulasi frame, dan doctest.
+- Single-crate immediate-mode GUI core, with no external
+  dependencies, no `unsafe`, and no global state.
+- Frame lifecycle `begin_frame` / `end_frame` with `DrawData`
+  output.
+- Platform-agnostic input: mouse, keyboard, text, scroll, delta
+  time, window size.
+- Widgets: label, button, checkbox, slider, slider_int, text_input,
+  separator, window (draggable title bar, clipping, scroll).
+- Cursor-based vertical/horizontal layout, spacing, and padding.
+- ID system with deterministic hashing, an ID stack, and the `##`
+  separator.
+- Style: RGBA colors, font size, spacing, rounding, borders.
+- Draw commands: rounded rect + border, circle, line, text,
+  clipping.
+- `Widget` trait for custom widgets via `gui.add(...)`.
+- Headless examples: `hello_world`, `basic_widgets`, `demo`.
+- Unit tests, frame-simulation integration tests, and doctests.

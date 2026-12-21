@@ -119,6 +119,33 @@ utama), D8 (bahasa dokumentasi), dan grapheme/Unicode (S3). Temuan
 yang masih terbuka: S3, S8 (selebihnya), S9, S10 (selebihnya), S11
 (sebagian tertutup test baru), dan sisa S4/S5 di atas.
 
+## Status keputusan D2/D8/S3 (2026-12-21)
+
+Rinda memutuskan tiga hal yang sebelumnya menunggu, dan ketiganya
+**sudah diterapkan pada 2026-12-21**:
+
+- **D2 — diputuskan: closure gaya utama.** `gui.window("...").show(|gui| {...})`
+  adalah gaya window yang diajarkan pertama di README dan doctest
+  utama `crates/foxgui/src/lib.rs`; `begin()`/`window_end()` tetap
+  didukung penuh sebagai alternatif terdokumentasi (doctest kedua di
+  file yang sama, contoh lama tetap terkompilasi).
+- **D8 — diputuskan: bilingual.** `README.md` berbahasa Inggris
+  sebagai wajah utama dengan `README.id.md` pendamping Bahasa
+  Indonesia (isi setara, saling menautkan); doc comment kode di
+  kedua crate berbahasa Inggris; `CHANGELOG.md` dan
+  `CONTRIBUTING.md` berbahasa Inggris sebagai dokumen publik;
+  dokumen internal `docs/*.md` tetap Bahasa Indonesia.
+- **S3 — diputuskan dan selesai: segmentasi grapheme sendiri di
+  core**, tanpa dependensi baru (core tetap nol dependensi). Modul
+  `crates/foxgui/src/grapheme.rs` adalah subset praktis UAX #29:
+  combining marks, variation selector, skin-tone modifier, urutan
+  ZWJ, pasangan regional indicator (bendera), keycap, tag, Hangul
+  Jamo, dan CRLF — bukan implementasi penuh (aturan aksara kompleks
+  seperti konjungsi Indic hanya diaproksimasi). Kursor `text_input`
+  bergerak, menghapus (Backspace/Delete), dan ditempatkan klik mouse
+  per grapheme cluster. Test: unit test di modul grapheme dan
+  `crates/foxgui/tests/grapheme_text.rs`.
+
 ## Syarat sukses review ini
 
 - [x] Batas modul, ergonomi API, kebenaran perilaku, dan kualitas

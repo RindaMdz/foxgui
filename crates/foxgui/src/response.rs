@@ -1,18 +1,18 @@
-//! [`Response`]: hasil interaksi satu widget pada satu frame.
+//! [`Response`]: the interaction result of one widget on one frame.
 
 use crate::geometry::Rect;
 use crate::id::Id;
 
-/// Hasil pemanggilan sebuah widget.
+/// The result of calling a widget.
 ///
-/// Pola pemakaian umum:
+/// Typical usage pattern:
 ///
 /// ```no_run
 /// # use foxgui::{FoxGui, Input};
 /// # let mut gui = FoxGui::new();
 /// # gui.begin_frame(Input::default());
 /// if gui.button("Simpan").clicked() {
-///     // pengguna mengklik tombol pada frame ini
+///     // the user clicked the button on this frame
 /// }
 /// # let _ = gui.end_frame();
 /// ```
@@ -54,32 +54,32 @@ impl Response {
         self.focused = value;
     }
 
-    /// Id widget ini.
+    /// This widget's Id.
     pub fn id(&self) -> Id {
         self.id
     }
 
-    /// Area yang ditempati widget pada frame ini.
+    /// The area the widget occupies on this frame.
     pub fn rect(&self) -> Rect {
         self.rect
     }
 
-    /// Mouse berada di atas widget.
+    /// The mouse is over the widget.
     pub fn hovered(&self) -> bool {
         self.hovered
     }
 
-    /// Widget diklik pada frame ini: ditekan dan dilepas di atas widget.
+    /// The widget was clicked this frame: pressed and released over it.
     pub fn clicked(&self) -> bool {
         self.clicked
     }
 
-    /// Nilai widget berubah pada frame ini (checkbox, slider, input teks).
+    /// The widget's value changed this frame (checkbox, slider, text input).
     pub fn changed(&self) -> bool {
         self.changed
     }
 
-    /// Widget sedang memegang fokus keyboard (mis. input teks aktif).
+    /// The widget holds keyboard focus (e.g. an active text input).
     pub fn focused(&self) -> bool {
         self.focused
     }

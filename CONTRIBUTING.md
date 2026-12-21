@@ -1,23 +1,23 @@
-# Berkontribusi ke FoxGui
+# Contributing to FoxGui
 
-Terima kasih sudah tertarik berkontribusi! FoxGui adalah project
-open-source yang tumbuh bertahap; kontribusi kecil yang rapi sangat
-dihargai.
+Thanks for your interest in contributing! FoxGui is an open-source
+project that grows incrementally; small, tidy contributions are
+greatly appreciated.
 
-## Memulai
+## Getting started
 
-1. Fork repository dan buat branch dari `main`.
-2. Pastikan Rust stable terpasang (MSRV 1.70).
-3. Jalankan test sebelum dan sesudah perubahan Anda:
+1. Fork the repository and create a branch from `main`.
+2. Make sure stable Rust is installed (MSRV 1.70).
+3. Run the tests before and after your changes:
 
    ```bash
    cargo test --workspace
    cargo run -p foxgui --example hello_world
    ```
 
-## Standar kode
+## Code standards
 
-Sebelum membuka pull request, pastikan semuanya bersih:
+Before opening a pull request, make sure everything is clean:
 
 ```bash
 cargo fmt --check
@@ -25,31 +25,44 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Prinsip yang dijaga project ini:
+Principles this project upholds:
 
-- **Core tanpa dependensi eksternal** dan tanpa `unsafe`
-  (`#![forbid(unsafe_code)]`). Backend hidup di crate terpisah.
-- **Tanpa global state.** State GUI dimiliki instance `FoxGui`.
-- **API publik minimal tetapi ekspresif**, idiomatis Rust, dan
-  terdokumentasi (doc comment berbahasa Indonesia, identifier Inggris).
-- **Readability di atas optimasi prematur.** Hindari abstraksi yang
-  belum dibutuhkan.
-- Desain orisinal: jangan menyalin kode atau API library GUI lain.
+- **Core with no external dependencies** and no `unsafe`
+  (`#![forbid(unsafe_code)]`). Backends live in separate crates.
+- **No global state.** GUI state is owned by the `FoxGui` instance.
+- **Minimal but expressive public API**, idiomatic Rust, and
+  documented (doc comments in English, identifiers in English).
+- **Documentation language:** doc comments are written in English;
+  `README.md` is in English with `README.id.md` as its Indonesian
+  companion; internal documents under `docs/` may stay in
+  Indonesian.
+- **Window style:** the closure style is the primary way to fill a
+  window — `gui.window("Title").show(|gui| { ... })`. The
+  `begin()`/`window_end()` pair remains supported, but new code,
+  examples, and documentation should prefer `show(...)`.
+- **Readability over premature optimization.** Avoid abstractions
+  that are not needed yet.
+- Original design: do not copy code or APIs from other GUI
+  libraries.
 
-## Menambah widget
+## Adding a widget
 
-1. Buat file baru di `src/widgets/` dan daftarkan di `src/widgets/mod.rs`.
-2. Widget adalah method pada `FoxGui` yang: menghitung ukuran,
-   mengalokasikan area (`self.allocate(...)`), memproses input
-   (`self.interact(id, rect)`), mencatat draw command, dan
-   mengembalikan `Response`. Lihat `button.rs` sebagai contoh terkecil.
-3. Nilai widget dimiliki aplikasi (parameter `&mut`), bukan library.
-4. Tambahkan integration test simulasi frame di `tests/`.
+1. Create a new file in `crates/foxgui/src/widgets/` and register it
+   in `crates/foxgui/src/widgets/mod.rs`.
+2. A widget is a method on `FoxGui` that: computes its size,
+   allocates an area (`self.allocate(...)`), processes input
+   (`self.interact(id, rect)`), records draw commands, and returns a
+   `Response`. See `button.rs` for the smallest example.
+3. Widget values are owned by the application (`&mut` parameters),
+   not by the library.
+4. Add a frame-simulation integration test in
+   `crates/foxgui/tests/`.
 
-## Pull request
+## Pull requests
 
-- Jelaskan *mengapa* perubahan ini, bukan hanya *apa*.
-- Satu PR satu topik; perubahan besar sebaiknya didiskusikan dulu lewat issue.
-- Perbarui `CHANGELOG.md` pada bagian `Unreleased` untuk perubahan
-  yang terlihat pengguna.
-- Semua kontributor mengikuti [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- Explain *why* the change is needed, not just *what* it does.
+- One topic per PR; large changes should be discussed in an issue
+  first.
+- Update `CHANGELOG.md` in the `Unreleased` section for
+  user-visible changes.
+- All contributors follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

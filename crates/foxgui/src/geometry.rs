@@ -1,22 +1,22 @@
-//! Tipe geometri 2D dasar: [`Vec2`] dan [`Rect`].
+//! Basic 2D geometry types: [`Vec2`] and [`Rect`].
 //!
-//! Koordinat memakai satuan piksel logis dengan titik asal di kiri-atas
-//! layar dan sumbu Y mengarah ke bawah, konvensi yang umum untuk GUI.
+//! Coordinates use logical pixels with the origin at the top-left of
+//! the screen and the Y axis pointing down, the usual GUI convention.
 
-/// Vektor / titik 2D dalam piksel logis.
+/// A 2D vector / point in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec2 {
-    /// Komponen horizontal.
+    /// Horizontal component.
     pub x: f32,
-    /// Komponen vertikal.
+    /// Vertical component.
     pub y: f32,
 }
 
 impl Vec2 {
-    /// Vektor nol `(0, 0)`.
+    /// The zero vector `(0, 0)`.
     pub const ZERO: Self = Self { x: 0.0, y: 0.0 };
 
-    /// Membuat vektor baru.
+    /// Create a new vector.
     pub const fn new(x: f32, y: f32) -> Self {
         Self { x, y }
     }
@@ -36,42 +36,42 @@ impl std::ops::Sub for Vec2 {
     }
 }
 
-/// Persegi panjang yang didefinisikan oleh sudut kiri-atas dan ukuran.
+/// A rectangle defined by its top-left corner and size.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Rect {
-    /// Sudut kiri-atas.
+    /// Top-left corner.
     pub min: Vec2,
-    /// Lebar (`size.x`) dan tinggi (`size.y`).
+    /// Width (`size.x`) and height (`size.y`).
     pub size: Vec2,
 }
 
 impl Rect {
-    /// Membuat rect dari sudut kiri-atas dan ukuran.
+    /// Create a rect from a top-left corner and a size.
     pub const fn new(min: Vec2, size: Vec2) -> Self {
         Self { min, size }
     }
 
-    /// Membuat rect dari koordinat kiri-atas dan lebar/tinggi.
+    /// Create a rect from top-left coordinates and width/height.
     pub const fn from_xywh(x: f32, y: f32, width: f32, height: f32) -> Self {
         Self::new(Vec2::new(x, y), Vec2::new(width, height))
     }
 
-    /// Sudut kanan-bawah (eksklusif untuk keperluan hit-test).
+    /// Bottom-right corner (exclusive for hit-testing purposes).
     pub fn max(&self) -> Vec2 {
         self.min + self.size
     }
 
-    /// Lebar rect.
+    /// Rect width.
     pub fn width(&self) -> f32 {
         self.size.x
     }
 
-    /// Tinggi rect.
+    /// Rect height.
     pub fn height(&self) -> f32 {
         self.size.y
     }
 
-    /// Titik tengah rect.
+    /// Rect center point.
     pub fn center(&self) -> Vec2 {
         Vec2::new(
             self.min.x + self.size.x * 0.5,
@@ -79,8 +79,8 @@ impl Rect {
         )
     }
 
-    /// Apakah titik berada di dalam rect (tepi kiri/atas inklusif,
-    /// tepi kanan/bawah eksklusif).
+    /// Whether the point lies inside the rect (left/top edges inclusive,
+    /// right/bottom edges exclusive).
     pub fn contains(&self, point: Vec2) -> bool {
         point.x >= self.min.x
             && point.y >= self.min.y
@@ -88,13 +88,13 @@ impl Rect {
             && point.y < self.min.y + self.size.y
     }
 
-    /// Irisan (intersection) dua rect: area yang termasuk keduanya.
+    /// The intersection of two rects: the area belonging to both.
     ///
-    /// Bila keduanya tidak tumpang tindih, hasilnya rect kosong
-    /// (ukuran nol) di titik yang paling dekat dengan irisan yang
-    /// tidak ada itu, sehingga `contains` selalu `false`. Ini operasi
-    /// dasar clipping bersarang: clip efektif adalah irisan seluruh
-    /// clip induknya.
+    /// If they do not overlap, the result is an empty rect
+    /// (zero size) at the point closest to the non-existent
+    /// intersection, so `contains` is always `false`. This is the basic
+    /// operation of nested clipping: the effective clip is the intersection
+    /// of all its parent clips.
     pub fn intersection(&self, other: Rect) -> Self {
         let min = Vec2::new(self.min.x.max(other.min.x), self.min.y.max(other.min.y));
         let max = Vec2::new(
@@ -107,7 +107,7 @@ impl Rect {
         )
     }
 
-    /// Rect yang diperkecil sebesar `amount` di semua sisi.
+    /// The rect shrunk by `amount` on all sides.
     pub fn shrink(&self, amount: f32) -> Self {
         Self::new(
             Vec2::new(self.min.x + amount, self.min.y + amount),
@@ -138,10 +138,10 @@ mod tests {
         let a = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
         let b = Rect::from_xywh(50.0, 60.0, 100.0, 100.0);
         assert_eq!(a.intersection(b), Rect::from_xywh(50.0, 60.0, 50.0, 40.0));
-        // Rect di dalam rect lain: hasilnya rect dalam itu sendiri.
+        // A rect inside another rect: the result is the inner rect itself.
         let inner = Rect::from_xywh(10.0, 10.0, 20.0, 20.0);
         assert_eq!(a.intersection(inner), inner);
-        // Tidak tumpang tindih: lebar nol, tidak mengandung titik apa pun.
+        // No overlap: zero width, contains no point at all.
         let far = Rect::from_xywh(200.0, 0.0, 50.0, 50.0);
         let empty = a.intersection(far);
         assert_eq!(empty.size.x, 0.0);

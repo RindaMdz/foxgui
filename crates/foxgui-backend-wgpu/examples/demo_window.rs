@@ -1,19 +1,19 @@
-//! Demo window FoxGui sungguhan: backend wgpu + winit.
+//! A real FoxGui window demo: wgpu + winit backend.
 //!
-//! Jalankan:
+//! Run:
 //! `cargo run -p foxgui-backend-wgpu --example demo_window`
 //!
-//! Yang dapat dicoba (Tahap 4): seret title bar untuk memindah,
-//! klik chevron kanan title bar atau klik ganda title bar untuk
-//! collapse, seret tepi kanan/bawah/sudut untuk resize, dan gulir
-//! konten panjang window pertama dengan roda mouse atau scrollbar.
-//! Klik label checkbox untuk men-toggle, label input teks untuk
-//! fokus, dan label slider hanya memberi fokus (seret track-nya
-//! untuk mengubah nilai).
+//! Things to try: drag the title bar to move a window, click the
+//! chevron on the right of the title bar (or double-click the
+//! title bar) to collapse it, drag the right/bottom edge or the
+//! corner to resize, and scroll the first window's long content
+//! with the mouse wheel or its scrollbar. Clicking a checkbox
+//! label toggles it, a text-input label focuses it, and a slider
+//! label only focuses it (drag the track to change the value).
 //!
-//! Untuk smoke test headless (mis. di bawah Xvfb), set
-//! `FOXGUI_DEMO_FRAMES=30` agar demo berhenti sendiri setelah
-//! 30 frame tergambar.
+//! For a headless smoke test (for example under Xvfb), set
+//! `FOXGUI_DEMO_FRAMES=30` so the demo exits by itself after
+//! drawing 30 frames.
 
 use foxgui::Vec2;
 use foxgui_backend_wgpu::{run, AppConfig};
@@ -36,47 +36,47 @@ fn main() {
             ..AppConfig::default()
         },
         move |gui| {
-            // initial_*: sesudah frame pertama posisi dan ukuran
-            // dimiliki pengguna (dapat diseret/di-resize persisten).
+            // initial_*: after the first frame, position and size
+            // belong to the user (draggable/resizable, persistent).
             gui.window("Demo FoxGui")
                 .initial_position(Vec2::new(40.0, 40.0))
                 .initial_size(Vec2::new(460.0, 360.0))
                 .show(|gui| {
-                    gui.label("Halo dari FoxGui! Seret title bar untuk memindah.");
-                    gui.label("Chevron kanan / klik ganda title: collapse.");
-                    gui.label("Seret tepi kanan, bawah, atau sudut: resize.");
+                    gui.label("Hello from FoxGui! Drag the title bar to move.");
+                    gui.label("Right chevron / double-click title: collapse.");
+                    gui.label("Drag the right edge, bottom edge, or corner: resize.");
                     gui.separator();
 
-                    if gui.button("Klik saya").clicked() {
+                    if gui.button("Click me").clicked() {
                         clicks += 1;
                     }
-                    gui.label(&format!("Tombol diklik {clicks} kali"));
+                    gui.label(&format!("Button clicked {clicks} times"));
 
-                    gui.checkbox("Aktif (klik labelnya juga bisa)", &mut enabled);
+                    gui.checkbox("Enabled (label click works too)", &mut enabled);
                     gui.slider("Volume", &mut volume, 0.0..=1.0);
-                    gui.slider_int("Jumlah", &mut count, 0..=10);
-                    gui.text_input("Nama", &mut name);
+                    gui.slider_int("Count", &mut count, 0..=10);
+                    gui.text_input("Name", &mut name);
                     gui.label(&format!(
-                        "Aktif: {enabled}, volume: {volume:.2}, jumlah: {count}, nama: {name}"
+                        "Enabled: {enabled}, volume: {volume:.2}, count: {count}, name: {name}"
                     ));
                     gui.separator();
 
-                    // Konten panjang agar scrollbar tampil dan scroll
-                    // ter-clamp ke batas konten.
-                    gui.label("Konten panjang untuk scrollbar:");
+                    // Long content so the scrollbar shows and
+                    // scrolling clamps to the content bounds.
+                    gui.label("Long content for the scrollbar:");
                     for i in 1..=30 {
-                        gui.label(&format!("Baris konten {i}"));
+                        gui.label(&format!("Content line {i}"));
                     }
                 });
 
-            gui.window("Window Kedua")
+            gui.window("Second Window")
                 .initial_position(Vec2::new(560.0, 80.0))
                 .initial_size(Vec2::new(300.0, 180.0))
                 .show(|gui| {
-                    gui.label("Seret window ini menutupi window pertama:");
-                    gui.label("klik dan scroll hanya diterima window teratas.");
-                    gui.label("Window ini juga bisa di-collapse dan di-resize.");
-                    if gui.button("Tombol window kedua").clicked() {
+                    gui.label("Drag this window over the first one:");
+                    gui.label("only the topmost window receives clicks and scroll.");
+                    gui.label("This window can also collapse and resize.");
+                    if gui.button("Second window button").clicked() {
                         clicks += 100;
                     }
                 });

@@ -1,11 +1,11 @@
 //! # FoxGui Backend wgpu + winit
 //!
-//! Backend resmi pertama FoxGui: membuka window dengan winit,
-//! menerjemahkan event-nya menjadi [`foxgui::Input`], dan
-//! menggambar [`foxgui::DrawData`] dengan wgpu — mengikuti kontrak
-//! persis di `docs/backend-contract.md` pada repository.
+//! FoxGui's first official backend: opens a window with winit,
+//! translates its events into [`foxgui::Input`], and
+//! draws [`foxgui::DrawData`] with wgpu — following the contract
+//! exactly as written in `docs/backend-contract.md` in the repository.
 //!
-//! ## Cara termudah
+//! ## The easiest way
 //!
 //! ```no_run
 //! use foxgui_backend_wgpu::{run, AppConfig};
@@ -13,41 +13,41 @@
 //! let mut clicks = 0u32;
 //! run(AppConfig::default(), move |gui| {
 //!     if gui.window("Demo").begin() {
-//!         gui.label("Halo dari FoxGui!");
-//!         if gui.button("Klik saya").clicked() {
+//!         gui.label("Hello from FoxGui!");
+//!         if gui.button("Click me").clicked() {
 //!             clicks += 1;
 //!         }
-//!         gui.label(&format!("Klik: {clicks}"));
+//!         gui.label(&format!("Clicks: {clicks}"));
 //!         gui.window_end();
 //!     }
 //! });
 //! ```
 //!
-//! ## Bagian-bagiannya
+//! ## The parts
 //!
-//! - [`app`] — runner window + event loop + frame loop.
-//! - [`platform`] — akumulasi event winit menjadi `Input` core
-//!   (koordinat fisik dibagi skala DPI menjadi piksel logis).
-//! - [`renderer`] — renderer wgpu untuk `DrawData` (bentuk +
-//!   teks glyphon), painter's order dan clip persis kontrak.
-//! - [`tessellate`] — geometri murni tanpa GPU: `DrawData` menjadi
-//!   segmen segitiga/teks; dapat diuji unit tanpa display.
-//! - [`text`] — pengukuran teks asli (Tahap 3):
-//!   [`CosmicTextMeasurer`] berbagi satu `FontSystem` cosmic-text
-//!   dengan renderer glyphon, jadi lebar yang diukur layout core
-//!   sama dengan lebar yang digambar. Runner memasangnya otomatis;
-//!   keluarga font dapat dipilih lewat
+//! - [`app`] — window runner + event loop + frame loop.
+//! - [`platform`] — accumulates winit events into the core `Input`
+//!   (physical coordinates divided by the DPI scale into logical pixels).
+//! - [`renderer`] — wgpu renderer for `DrawData` (shapes +
+//!   glyphon text), painter's order and clipping exactly per the contract.
+//! - [`tessellate`] — pure geometry without a GPU: `DrawData` becomes
+//!   triangle/text segments; unit-testable without a display.
+//! - [`text`] — real text measurement (Stage 3):
+//!   [`CosmicTextMeasurer`] shares one cosmic-text `FontSystem`
+//!   with the glyphon renderer, so the width the core layout measures
+//!   is the width that gets drawn. The runner installs it automatically;
+//!   the font family can be chosen via
 //!   [`AppConfig::font_family`].
 //!
-//! ## Keterbatasan prototipe
+//! ## Prototype limitations
 //!
-//! - Teks memakai font sistem lewat glyphon/cosmic-text (atlas
-//!   internal glyphon); tidak ada font yang dibundel. Bila mesin
-//!   tidak punya font sistem, pengukuran jatuh ke aproksimasi core
-//!   dan teks mungkin tidak tergambar.
-//! - Redraw berkelanjutan dibatasi vsync; belum ada invalidasi
-//!   on-demand.
-//! - Satu window, tanpa MSAA.
+//! - Text uses system fonts via glyphon/cosmic-text (glyphon's
+//!   internal atlas); no font is bundled. If the machine
+//!   has no system fonts, measurement falls back to the core approximation
+//!   and text may not be drawn.
+//! - Continuous redraw is bounded by vsync; there is no on-demand
+//!   invalidation yet.
+//! - One window, no MSAA.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

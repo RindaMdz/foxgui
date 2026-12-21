@@ -1,43 +1,43 @@
-//! Sistem identitas widget.
+//! The widget identity system.
 //!
-//! Setiap widget interaktif membutuhkan [`Id`] yang stabil antar-frame agar
-//! state internal (hover, aktif, fokus, posisi kursor teks, posisi window)
-//! bisa dikaitkan ke widget yang sama. Id diturunkan dengan hash
-//! deterministik (FNV-1a) dari label widget dan *ID stack* saat ini
-//! (mis. window atau [`crate::FoxGui::push_id`]).
+//! Every interactive widget needs an [`Id`] that is stable across frames so
+//! internal state (hover, active, focus, text cursor position, window position)
+//! can be tied to the same widget. Ids are derived with a deterministic
+//! hash (FNV-1a) from the widget label and the current *ID stack*
+//! (e.g. a window or [`crate::FoxGui::push_id`]).
 //!
-//! ## Label tampilan vs identitas: `##`
+//! ## Display label vs identity: `##`
 //!
-//! Label boleh mengandung pemisah `##`. Bagian sebelum `##` adalah teks
-//! yang ditampilkan, bagian sesudahnya adalah identitas:
+//! A label may contain a `##` separator. The part before `##` is the
+//! displayed text, the part after it is the identity:
 //!
-//! - `"Simpan##tombol_simpan"` ditampilkan sebagai `Simpan`.
-//! - Dua widget berlabel `"Simpan##a"` dan `"Simpan##b"` tampil sama
-//!   tetapi memiliki Id berbeda.
-//! - `"##hanya_id"` tidak menampilkan teks apa pun.
+//! - `"Simpan##tombol_simpan"` is displayed as `Simpan`.
+//! - Two widgets labeled `"Simpan##a"` and `"Simpan##b"` look the same
+//!   but have different Ids.
+//! - `"##hanya_id"` displays no text at all.
 
-/// Identitas stabil sebuah widget. Dibandingkan dengan kesetaraan saja;
-/// nilai mentahnya tidak bermakna bagi pengguna.
+/// A widget's stable identity. Compared by equality only;
+/// its raw value has no meaning to users.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id(pub u64);
 
 impl Id {
-    /// Id akar yang menjadi dasar ID stack setiap frame.
+    /// The root Id that forms the base of each frame's ID stack.
     pub(crate) const ROOT: Self = Self(0xCBF2_9CE4_8422_2325);
 
-    /// Menurunkan Id baru dari Id induk dan sebuah string identitas.
+    /// Derive a new Id from a parent Id and an identity string.
     pub fn derive(parent: Id, identity: &str) -> Self {
         Self(hash_bytes(parent.0, identity.as_bytes()))
     }
 
-    /// Menurunkan Id baru dari Id induk dan sebuah indeks (mis. item list).
+    /// Derive a new Id from a parent Id and an index (e.g. a list item).
     pub fn derive_index(parent: Id, index: usize) -> Self {
         Self(hash_bytes(parent.0, &index.to_le_bytes()))
     }
 }
 
-/// Hash FNV-1a 64-bit: sederhana, deterministik, tanpa dependensi.
-/// Cukup untuk identitas widget; bukan untuk keperluan kriptografi.
+/// 64-bit FNV-1a hash: simple, deterministic, dependency-free.
+/// Good enough for widget identity; not for cryptographic purposes.
 fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {
     const PRIME: u64 = 0x0000_0100_0000_01B3;
     let mut hash = seed;
@@ -45,7 +45,7 @@ fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(PRIME);
     }
-    // Hindari Id nol agar mudah dikenali saat debugging.
+    // Avoid a zero Id so it is easy to spot while debugging.
     if hash == 0 {
         PRIME
     } else {
@@ -53,10 +53,10 @@ fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {
     }
 }
 
-/// Memisahkan label menjadi `(teks_tampilan, identitas)`.
+/// Split a label into `(display_text, identity)`.
 ///
-/// Tanpa `##`, teks tampilan dan identitas sama-sama seluruh label.
-/// Dengan `##`, identitas adalah bagian sesudah pemisah pertama.
+/// Without `##`, the display text and identity are both the whole label.
+/// With `##`, the identity is the part after the first separator.
 pub fn split_label(label: &str) -> (&str, &str) {
     match label.find("##") {
         Some(index) => (&label[..index], &label[index + 2..]),

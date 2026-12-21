@@ -1,4 +1,4 @@
-//! Widget teks statis.
+//! The static text widget.
 
 use crate::context::FoxGui;
 use crate::draw::DrawCommand;
@@ -6,7 +6,7 @@ use crate::id::split_label;
 use crate::response::Response;
 use crate::widget::Widget;
 
-/// Teks statis sebagai nilai [`Widget`], untuk dipakai dengan `gui.add(...)`.
+/// Static text as a [`Widget`] value, for use with `gui.add(...)`.
 #[derive(Debug, Clone, Copy)]
 #[must_use = "Label tidak menggambar apa pun sampai diserahkan ke gui.add(...)"]
 pub struct Label<'a> {
@@ -14,7 +14,7 @@ pub struct Label<'a> {
 }
 
 impl<'a> Label<'a> {
-    /// Membuat label baru.
+    /// Create a new label.
     pub fn new(text: &'a str) -> Self {
         Self { text }
     }
@@ -27,10 +27,10 @@ impl Widget for Label<'_> {
 }
 
 impl FoxGui {
-    /// Menampilkan teks statis.
+    /// Show static text.
     ///
-    /// Mendukung pemisah `##`: `gui.label("Halo##sapaan")` menampilkan
-    /// `Halo` dengan identitas `sapaan`.
+    /// Supports the `##` separator: `gui.label("Halo##sapaan")` displays
+    /// `Halo` with identity `sapaan`.
     pub fn label(&mut self, text: &str) -> Response {
         let (display, _) = split_label(text);
         let size = self.measure_text(display);
@@ -38,8 +38,8 @@ impl FoxGui {
         let id = self.make_id(text);
 
         let mut response = Response::new(id, rect);
-        // Hover menghormati clip efektif dan oklusi window, sama seperti
-        // widget interaktif, agar label yang tertutup tidak mengaku hover.
+        // Hover respects the effective clip and window occlusion, just like
+        // interactive widgets, so a covered label does not claim to be hovered.
         let hovered = rect.contains(self.input().mouse_pos)
             && self.current_clip().contains(self.input().mouse_pos)
             && self.mouse_reaches_current();

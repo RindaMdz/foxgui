@@ -1,4 +1,4 @@
-//! Widget garis pemisah.
+//! The separator line widget.
 
 use crate::context::FoxGui;
 use crate::draw::DrawCommand;
@@ -7,8 +7,8 @@ use crate::layout::Direction;
 use crate::response::Response;
 
 impl FoxGui {
-    /// Menampilkan garis pemisah selebar area yang tersedia.
-    /// Di dalam layout horizontal, garisnya vertikal.
+    /// Show a separator line spanning the available area.
+    /// Inside a horizontal layout, the line is vertical.
     pub fn separator(&mut self) -> Response {
         let direction = self.current_direction();
         let size = match direction {

@@ -1,21 +1,21 @@
-//! Renderer wgpu untuk `DrawData` core.
+//! wgpu renderer for the core `DrawData`.
 //!
-//! Mengikuti kontrak `docs/backend-contract.md`:
-//! - geometri logis dikalikan `pixels_per_point` tepat satu kali
-//!   (di [`crate::tessellate`]);
-//! - painter's order dipertahankan persis, termasuk melintasi clip
-//!   dan pergantian bentuk/teks — tiap segmen digambar dalam render
-//!   pass-nya sendiri yang di-submit berurutan;
-//! - clip efektif menjadi scissor rect apa adanya (di-clamp ke
+//! Follows the `docs/backend-contract.md` contract:
+//! - logical geometry is multiplied by `pixels_per_point` exactly once
+//!   (in [`crate::tessellate`]);
+//! - painter's order is preserved exactly, including across clips
+//!   and shape/text switches — each segment is drawn in its own render
+//!   pass, submitted in order;
+//! - the effective clip becomes the scissor rect as-is (clamped to the
 //!   framebuffer);
-//! - warna: target `*Srgb` menerima nilai linear dan blending
-//!   terjadi di ruang linear (format meng-encode kembali ke sRGB
-//!   saat menulis), target non-sRGB menerima nilai sRGB apa adanya.
-//!   Tidak ada konversi gamma ganda di kedua jalur.
+//! - colors: `*Srgb` targets receive linear values and blending
+//!   happens in linear space (the format encodes back to sRGB
+//!   when writing), non-sRGB targets receive sRGB values as-is.
+//!   There is no double gamma conversion on either path.
 //!
-//! Teks digambar glyphon (cosmic-text, font sistem) ke atlas yang
-//! formatnya sama dengan target, sehingga glyphon menerapkan
-//! konversi sRGB yang sama seperti jalur bentuk.
+//! Text is drawn by glyphon (cosmic-text, system fonts) into an atlas whose
+//! format matches the target, so glyphon applies the same
+//! sRGB conversion as the shape path.
 
 use crate::tessellate::{build_segments, Segment, TextItem, Vertex};
 use crate::text::{shape_buffer, CosmicTextMeasurer, FontConfig, SharedFontSystem};
@@ -42,7 +42,7 @@ struct VertexOutput {
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
-    // Piksel fisik (asal kiri-atas) -> clip space.
+    // Physical pixels (top-left origin) -> clip space.
     let ndc = vec2<f32>(
         input.pos.x / viewport.size.x * 2.0 - 1.0,
         1.0 - input.pos.y / viewport.size.y * 2.0,
@@ -58,11 +58,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// Renderer FoxGui di atas wgpu.
+/// FoxGui renderer on top of wgpu.
 ///
-/// Dibuat sekali untuk satu format target (biasanya format surface);
-/// panggil [`WgpuRenderer::render`] tiap frame dengan `DrawData`
-/// hasil `FoxGui::end_frame`.
+/// Created once for one target format (usually the surface format);
+/// call [`WgpuRenderer::render`] every frame with the `DrawData`
+/// returned by `FoxGui::end_frame`.
 pub struct WgpuRenderer {
     format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
@@ -77,11 +77,11 @@ pub struct WgpuRenderer {
 }
 
 impl WgpuRenderer {
-    /// Membuat renderer untuk target berformat `format`.
+    /// Creates a renderer for a target with format `format`.
     ///
-    /// Pilih format sRGB dari surface bila tersedia (mis.
-    /// `Bgra8UnormSrgb`) agar blending terjadi di ruang linear;
-    /// format non-sRGB juga didukung dengan blending ruang sRGB.
+    /// Pick an sRGB format from the surface when available (e.g.
+    /// `Bgra8UnormSrgb`) so blending happens in linear space;
+    /// non-sRGB formats are also supported, with sRGB-space blending.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         Self::with_text(
             device,
@@ -92,14 +92,14 @@ impl WgpuRenderer {
         )
     }
 
-    /// Membuat renderer dengan sistem font bersama dan pilihan
-    /// font tertentu.
+    /// Creates a renderer with a shared font system and a specific
+    /// font choice.
     ///
-    /// Berikan [`SharedFontSystem`] yang sama kepada
-    /// [`CosmicTextMeasurer`] yang dipasang ke core (atau ambil
-    /// measurer-nya dari [`WgpuRenderer::text_measurer`]) agar
-    /// pengukuran layout dan penggambaran glyph memakai font dan
-    /// shaping yang sama persis.
+    /// Give the same [`SharedFontSystem`] to the
+    /// [`CosmicTextMeasurer`] installed into the core (or take the
+    /// measurer from [`WgpuRenderer::text_measurer`]) so that
+    /// layout measurement and glyph drawing use exactly the same font and
+    /// shaping.
     pub fn with_text(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -173,8 +173,8 @@ impl WgpuRenderer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    // Blending src-alpha standar, alpha lurus
-                    // (kontrak butir 3).
+                    // Standard src-alpha blending, straight alpha
+                    // (contract item 3).
                     blend: Some(wgpu::BlendState {
                         color: wgpu::BlendComponent {
                             src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -222,34 +222,34 @@ impl WgpuRenderer {
         }
     }
 
-    /// Format target renderer ini.
+    /// This renderer's target format.
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
     }
 
-    /// Measurer teks yang berbagi sistem font dan pilihan font
-    /// renderer ini. Pasang ke core dengan
-    /// `gui.set_text_measurer(renderer.text_measurer())` sebelum
-    /// frame pertama agar layout memakai metrik yang sama dengan
-    /// yang digambar. Runner [`crate::app`] melakukannya otomatis.
+    /// Text measurer that shares this renderer's font system and font
+    /// choice. Install it into the core with
+    /// `gui.set_text_measurer(renderer.text_measurer())` before the
+    /// first frame so layout uses the same metrics as what gets
+    /// drawn. The [`crate::app`] runner does this automatically.
     pub fn text_measurer(&self) -> CosmicTextMeasurer {
         self.fonts.measurer(self.font_config.clone())
     }
 
-    /// Apakah ada font sistem yang dapat dipakai renderer dan
-    /// measurer-nya. `false` berarti pengukuran jatuh ke
-    /// aproksimasi core dan teks mungkin tidak tergambar.
+    /// Whether there are system fonts the renderer and its measurer
+    /// can use. `false` means measurement falls back to the core
+    /// approximation and text may not be drawn.
     pub fn has_system_fonts(&self) -> bool {
         self.fonts.has_fonts()
     }
 
-    /// Menggambar satu frame `draw_data` ke `view` berukuran fisik
-    /// `target_size`, membersihkan target dengan `clear_color`
-    /// terlebih dahulu.
+    /// Draws one frame of `draw_data` into `view` with physical size
+    /// `target_size`, clearing the target with `clear_color`
+    /// first.
     ///
-    /// Segmen bentuk/teks di-submit berurutan dalam render pass
-    /// terpisah agar painter's order dan clip persis seperti daftar
-    /// core; pass pertama membersihkan, berikutnya memuat isi lama.
+    /// Shape/text segments are submitted in order in separate render
+    /// passes so painter's order and clipping match the core list exactly;
+    /// the first pass clears, later ones load the previous contents.
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -278,7 +278,7 @@ impl WgpuRenderer {
         };
 
         if segments.is_empty() {
-            // Tetap bersihkan target walau tidak ada yang digambar.
+            // Still clear the target even when there is nothing to draw.
             self.submit_pass(device, queue, view, Some(clear), None, |_| {});
             return;
         }
@@ -286,7 +286,7 @@ impl WgpuRenderer {
         for (index, segment) in segments.iter().enumerate() {
             let load_clear = if index == 0 { Some(clear) } else { None };
             if clip_is_empty(segment.clip(), width, height) {
-                // Tidak ada yang terlihat; pass hanya untuk clear awal.
+                // Nothing visible; the pass is only for the initial clear.
                 if load_clear.is_some() {
                     self.submit_pass(device, queue, view, load_clear, None, |_| {});
                 }
@@ -321,12 +321,12 @@ impl WgpuRenderer {
         scissor: Option<(u32, u32, u32, u32)>,
         items: &[TextItem],
     ) {
-        // Buffer cosmic-text per item lewat helper shaping yang
-        // sama dengan measurer (crate::text::shape_buffer): metrik
-        // em = font_size fisik, tinggi baris = font_size fisik *
-        // LINE_HEIGHT_SCALE, lebar tak dibatasi (core tidak
-        // melakukan wrapping). Satu lock FontSystem untuk shaping
-        // + prepare segmen ini.
+        // Per-item cosmic-text buffers via the same shaping helper
+        // as the measurer (crate::text::shape_buffer): em metric =
+        // physical font_size, line height = physical font_size *
+        // LINE_HEIGHT_SCALE, unbounded width (the core does not
+        // wrap). One FontSystem lock for shaping + prepare of this
+        // segment.
         let mut font_system = self.fonts.lock();
         let mut buffers: Vec<glyphon::Buffer> = Vec::with_capacity(items.len());
         for item in items {
@@ -373,17 +373,17 @@ impl WgpuRenderer {
             )
             .is_err()
         {
-            // Atlas penuh dsb.: lewati segmen teks ini daripada
-            // panic — kontrak mewajibkan backend tidak panic karena
-            // teks. Segmen berikutnya tetap digambar; clear awal
-            // tetap dilakukan bila ini segmen pertama.
+            // Atlas full etc.: skip this text segment rather than
+            // panic — the contract requires the backend not to panic over
+            // text. Later segments are still drawn; the initial clear
+            // still happens if this is the first segment.
             if load_clear.is_some() {
                 self.submit_pass(device, queue, view, load_clear, None, |_| {});
             }
             return;
         }
-        // glyphon menerapkan scissor lewat bounds tiap TextArea;
-        // scissor pass tetap dipasang agar konsisten dengan bentuk.
+        // glyphon applies scissoring via each TextArea's bounds;
+        // the pass scissor is still set for consistency with shapes.
         let text_renderer = &self.text_renderer;
         let atlas = &self.atlas;
         let viewport = &self.viewport;
@@ -439,9 +439,9 @@ impl WgpuRenderer {
     }
 }
 
-/// Clip fisik `[kiri, atas, kanan, bawah]` → scissor wgpu yang
-/// di-clamp ke framebuffer (kontrak butir 5). `None` berarti clip
-/// kosong di framebuffer; pemanggil melewati gambar segmen itu.
+/// Physical clip `[left, top, right, bottom]` → wgpu scissor
+/// clamped to the framebuffer (contract item 5). `None` means the clip
+/// is empty in the framebuffer; the caller skips drawing that segment.
 fn scissor_rect(clip: [f32; 4], width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
     let x0 = clip[0].floor().clamp(0.0, width as f32) as u32;
     let y0 = clip[1].floor().clamp(0.0, height as f32) as u32;
@@ -453,7 +453,7 @@ fn scissor_rect(clip: [f32; 4], width: u32, height: u32) -> Option<(u32, u32, u3
     Some((x0, y0, x1 - x0, y1 - y0))
 }
 
-/// Apakah clip fisik tidak menyisakan area terlihat di framebuffer.
+/// Whether a physical clip leaves no visible area in the framebuffer.
 fn clip_is_empty(clip: [f32; 4], width: u32, height: u32) -> bool {
     scissor_rect(clip, width, height).is_none()
 }

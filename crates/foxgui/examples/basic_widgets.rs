@@ -1,51 +1,52 @@
-//! Semua widget dasar dalam satu window, dijalankan beberapa frame
-//! headless dengan state aplikasi biasa (bool, f32, String).
+//! All basic widgets in one window, run for a few headless frames
+//! with ordinary application state (bool, f32, String).
 //!
-//! Jalankan: `cargo run --example basic_widgets`
+//! Run: `cargo run --example basic_widgets`
 
 use foxgui::{FoxGui, Input};
 
 fn main() {
     let mut gui = FoxGui::new();
 
-    // State dimiliki aplikasi, bukan library. Inti immediate-mode GUI.
+    // State is owned by the application, not the library. That is
+    // the heart of immediate-mode GUI.
     let mut enabled = true;
     let mut volume = 0.6_f32;
     let mut count = 3_i32;
     let mut name = String::from("Rinda");
     let mut clicks = 0_u32;
 
-    // Beberapa frame untuk menunjukkan bahwa UI dideskripsikan ulang
-    // setiap frame dan menghasilkan draw list baru setiap kali.
+    // A few frames, to show the UI is redescribed every frame and
+    // produces a fresh draw list each time.
     for frame in 1..=3 {
         gui.begin_frame(Input::default());
 
-        gui.window("Widget Dasar")
+        gui.window("Basic Widgets")
             .size(foxgui::Vec2::new(420.0, 340.0))
             .show(|gui| {
-                gui.label("Halo dari FoxGui!");
+                gui.label("Hello from FoxGui!");
                 gui.separator();
 
                 gui.horizontal(|gui| {
-                    if gui.button("Tambah").clicked() {
+                    if gui.button("Add").clicked() {
                         clicks += 1;
                     }
                     if gui.button("Reset##reset_clicks").clicked() {
                         clicks = 0;
                     }
-                    gui.label(&format!("klik: {clicks}"));
+                    gui.label(&format!("clicks: {clicks}"));
                 });
 
-                gui.checkbox("Aktif", &mut enabled);
+                gui.checkbox("Enabled", &mut enabled);
                 if gui.slider("Volume", &mut volume, 0.0..=1.0).changed() {
-                    println!("volume berubah menjadi {volume:.2}");
+                    println!("volume changed to {volume:.2}");
                 }
-                gui.slider_int("Jumlah", &mut count, 0..=10);
-                gui.text_input("Nama", &mut name);
+                gui.slider_int("Count", &mut count, 0..=10);
+                gui.text_input("Name", &mut name);
 
                 gui.separator();
                 gui.label(&format!(
-                    "aktif={enabled} volume={volume:.2} jumlah={count} nama={name:?}"
+                    "enabled={enabled} volume={volume:.2} count={count} name={name:?}"
                 ));
             });
 
@@ -57,7 +58,7 @@ fn main() {
         );
     }
 
-    println!("\nState akhir aplikasi:");
+    println!("\nFinal application state:");
     println!("  enabled = {enabled}");
     println!("  volume  = {volume:.2}");
     println!("  count   = {count}");

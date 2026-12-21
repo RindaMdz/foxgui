@@ -1,67 +1,67 @@
-//! Pengukuran teks: titik suntik metrik font untuk backend.
+//! Text measurement: the font-metrics injection point for backends.
 //!
-//! Core FoxGui tidak memiliki font. Layout widget membutuhkan ukuran
-//! teks, jadi pengukuran diabstraksikan di balik trait [`TextMeasurer`]:
+//! The FoxGui core has no font. Widget layout needs text sizes,
+//! so measurement is abstracted behind the [`TextMeasurer`] trait:
 //!
-//! - Secara bawaan, [`FoxGui`](crate::FoxGui) memakai
-//!   [`ApproxTextMeasurer`] — perkiraan deterministik `0.6 * font_size`
-//!   per karakter (`0.35` untuk spasi) dengan tinggi `font_size`. Ini
-//!   cukup untuk layout MVP dan test headless, tetapi **tidak akurat**
-//!   untuk font nyata.
-//! - Backend yang memiliki font/atlas memasang measurer-nya sendiri
-//!   lewat [`FoxGui::set_text_measurer`](crate::FoxGui::set_text_measurer).
-//!   Sejak saat itu seluruh widget (label, button, checkbox, slider,
-//!   input teks) memakai metrik tersebut untuk layout, tanpa perubahan
-//!   API widget.
+//! - By default, [`FoxGui`](crate::FoxGui) uses
+//!   [`ApproxTextMeasurer`] — a deterministic estimate of `0.6 * font_size`
+//!   per character (`0.35` for spaces) with height `font_size`. This is
+//!   enough for MVP layout and headless tests, but **not accurate**
+//!   for real fonts.
+//! - A backend that has a font/atlas installs its own measurer
+//!   via [`FoxGui::set_text_measurer`](crate::FoxGui::set_text_measurer).
+//!   From then on all widgets (label, button, checkbox, slider,
+//!   text input) use those metrics for layout, with no change to the
+//!   widget API.
 //!
-//! ## Kontrak hasil pengukuran
+//! ## Measurement result contract
 //!
-//! `measure(text, font_size)` mengembalikan [`Vec2`] dalam piksel logis:
+//! `measure(text, font_size)` returns a [`Vec2`] in logical pixels:
 //!
-//! - `x` adalah *advance width*: jarak horizontal dari awal teks sampai
-//!   posisi pena setelah karakter terakhir. Inilah lebar yang dipakai
-//!   layout, jadi harus sama dengan lebar yang benar-benar digambar
-//!   backend untuk string dan `font_size` yang sama.
-//! - `y` adalah tinggi kotak baris (*line box*): jarak dari tepi atas
-//!   yang ditunjuk [`DrawCommand::Text::pos`](crate::DrawCommand::Text)
-//!   sampai tepi bawah baris. Backend menempatkan baseline di dalam
-//!   kotak ini menurut ascent font-nya (lihat `docs/backend-contract.md`).
-//! - Teks adalah satu baris. Core tidak melakukan wrapping, shaping,
-//!   atau penataan RTL; itu tanggung jawab measurer/backend yang
-//!   memasangnya. Measurer yang melakukan shaping harus mengembalikan
-//!   advance hasil shaping, dan backend menggambar hasil shaping yang
-//!   sama, agar layout dan gambar sepakat.
+//! - `x` is the *advance width*: the horizontal distance from the start of the
+//!   text to the pen position after the last character. This is the width
+//!   layout uses, so it must equal the width the backend actually draws
+//!   for the same string and `font_size`.
+//! - `y` is the line box height: the distance from the top edge
+//!   pointed to by [`DrawCommand::Text::pos`](crate::DrawCommand::Text)
+//!   to the bottom edge of the line. The backend places the baseline inside
+//!   this box according to its font's ascent (see `docs/backend-contract.md`).
+//! - Text is a single line. The core does no wrapping, shaping,
+//!   or RTL layout; that is the responsibility of the measurer/backend
+//!   that installs it. A measurer that performs shaping must return the
+//!   shaped advance, and the backend must draw that same shaped result,
+//!   so layout and drawing agree.
 //!
-//! Core mensanitasi hasil measurer sebelum memakainya: lebar/tinggi
-//! yang tidak berhingga atau negatif tidak pernah masuk layout (lebar
-//! menjadi `0.0`, tinggi menjadi `font_size`). Measurer yang benar
-//! tidak akan memicu sanitasi ini; ia ada agar measurer yang buggy
-//! tidak meracuni geometri seluruh UI.
+//! The core sanitizes measurer results before using them: non-finite or
+//! negative widths/heights never enter layout (width becomes
+//! `0.0`, height becomes `font_size`). A correct measurer will
+//! never trigger this sanitization; it exists so a buggy measurer
+//! does not poison the whole UI's geometry.
 
 use crate::geometry::Vec2;
 
-/// Kemampuan mengukur teks pada ukuran font tertentu.
+/// The ability to measure text at a given font size.
 ///
-/// Implementasikan trait ini di backend font Anda, lalu pasang dengan
+/// Implement this trait in your font backend, then install it with
 /// [`FoxGui::set_text_measurer`](crate::FoxGui::set_text_measurer).
-/// Closure `Fn(&str, f32) -> Vec2` juga otomatis memenuhi trait ini,
-/// sehingga pemasangan sederhana tidak butuh tipe baru:
+/// A closure `Fn(&str, f32) -> Vec2` also automatically satisfies this trait,
+/// so a simple installation needs no new type:
 ///
 /// ```rust
 /// use foxgui::{FoxGui, Vec2};
 ///
 /// let mut gui = FoxGui::new();
-/// // Setiap karakter selebar setengah ukuran font, tinggi = font_size.
+/// // Each character is half the font size wide, height = font_size.
 /// gui.set_text_measurer(|text: &str, font_size: f32| {
 ///     Vec2::new(text.chars().count() as f32 * font_size * 0.5, font_size)
 /// });
 /// assert_eq!(gui.measure_text("halo").x, 32.0);
 /// ```
 pub trait TextMeasurer {
-    /// Mengukur `text` pada `font_size` (piksel logis).
+    /// Measure `text` at `font_size` (logical pixels).
     ///
-    /// Kembalikan advance width di `x` dan tinggi kotak baris di `y`,
-    /// keduanya dalam piksel logis. Lihat kontrak di dokumentasi modul.
+    /// Return the advance width in `x` and the line box height in `y`,
+    /// both in logical pixels. See the contract in the module documentation.
     fn measure(&self, text: &str, font_size: f32) -> Vec2;
 }
 
@@ -74,12 +74,12 @@ where
     }
 }
 
-/// Measurer bawaan core: perkiraan deterministik tanpa font.
+/// The core's default measurer: a deterministic, font-free estimate.
 ///
-/// Lebar `0.6 * font_size` per karakter dan `0.35 * font_size` untuk
-/// spasi; tinggi sama dengan `font_size`. Ini placeholder yang jujur
-/// sampai backend memasang metrik font sebenarnya — jangan
-/// mengandalkan lebarnya untuk keselarasan piksel-sempurna.
+/// Width `0.6 * font_size` per character and `0.35 * font_size` for
+/// spaces; height equal to `font_size`. This is an honest placeholder
+/// until a backend installs real font metrics — do not
+/// rely on its widths for pixel-perfect alignment.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct ApproxTextMeasurer;
 
@@ -99,9 +99,9 @@ impl TextMeasurer for ApproxTextMeasurer {
     }
 }
 
-/// Mensanitasi `font_size` sebelum diserahkan ke measurer dan widget:
-/// nilai tidak berhingga atau tidak positif menjadi `0.0`, sehingga
-/// tidak ada geometri NaN/negatif yang lahir dari style yang salah.
+/// Sanitize `font_size` before handing it to the measurer and widgets:
+/// non-finite or non-positive values become `0.0`, so no
+/// NaN/negative geometry arises from a bad style.
 pub(crate) fn sanitize_font_size(font_size: f32) -> f32 {
     if font_size.is_finite() && font_size > 0.0 {
         font_size
@@ -110,8 +110,8 @@ pub(crate) fn sanitize_font_size(font_size: f32) -> f32 {
     }
 }
 
-/// Mensanitasi hasil measurer: lebar tidak valid menjadi `0.0`, tinggi
-/// tidak valid menjadi `font_size` (yang sudah disanitasi).
+/// Sanitize a measurer result: invalid width becomes `0.0`, invalid
+/// height becomes `font_size` (already sanitized).
 pub(crate) fn sanitize_measured(size: Vec2, font_size: f32) -> Vec2 {
     let width = if size.x.is_finite() && size.x > 0.0 {
         size.x
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn approx_measurer_matches_documented_formula() {
         let measurer = ApproxTextMeasurer;
-        // 4 karakter * 0.6 * 16 = 38.4; spasi 0.35 * 16 = 5.6.
+        // 4 characters * 0.6 * 16 = 38.4; space 0.35 * 16 = 5.6.
         assert_eq!(measurer.measure("halo", 16.0), Vec2::new(38.4, 16.0));
         assert_eq!(measurer.measure("a b", 16.0).x, 16.0 * (0.6 + 0.35 + 0.6));
         assert_eq!(measurer.measure("", 16.0), Vec2::new(0.0, 16.0));

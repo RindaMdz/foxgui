@@ -1,13 +1,14 @@
 //! # FoxGui
 //!
-//! Library GUI *immediate-mode* yang bersih dan modular untuk Rust,
-//! terinspirasi oleh konsep immediate-mode GUI secara umum.
+//! A clean, modular *immediate-mode* GUI library for Rust,
+//! inspired by the general immediate-mode GUI concept.
 //!
-//! ## Ide dasar
+//! ## The basic idea
 //!
-//! Tidak ada pohon widget yang disimpan. Setiap frame, aplikasi
-//! *mendeskripsikan ulang* UI-nya dengan memanggil widget, dan langsung
-//! bereaksi terhadap [`Response`] yang dikembalikan:
+//! There is no stored widget tree. Every frame, the application
+//! *redescribes* its UI by calling widgets and reacts immediately
+//! to the [`Response`] each call returns. The recommended window
+//! style is the closure form, which cannot forget to close:
 //!
 //! ```rust
 //! use foxgui::{FoxGui, Input};
@@ -15,12 +16,12 @@
 //! let mut gui = FoxGui::new();
 //! let mut enabled = true;
 //!
-//! // `input` biasanya datang dari backend platform (winit, SDL, ...).
-//! // Di sini kita memakai input kosong agar contoh dapat berjalan headless.
+//! // `input` normally comes from a platform backend (winit, SDL,
+//! // ...). Here we use empty input so the example runs headless.
 //! let input = Input::default();
 //! gui.begin_frame(input);
 //!
-//! if gui.window("Demo Window").begin() {
+//! gui.window("Demo Window").show(|gui| {
 //!     gui.label("Hello from FoxGui!");
 //!
 //!     if gui.button("Click Me").clicked() {
@@ -28,29 +29,47 @@
 //!     }
 //!
 //!     gui.checkbox("Enabled", &mut enabled);
+//! });
 //!
-//!     gui.window_end();
-//! }
-//!
-//! // Draw list diserahkan ke backend renderer pilihan Anda.
+//! // The draw list goes to your renderer backend.
 //! let draw_data = gui.end_frame();
 //! assert!(!draw_data.is_empty());
 //! ```
 //!
-//! ## Pemisahan core dan backend
+//! The `begin()`/`window_end()` pair is fully supported as an
+//! alternative style for control flow that does not fit a closure:
 //!
-//! Core FoxGui **tidak memiliki dependensi eksternal** dan tidak tahu
-//! apa-apa tentang wgpu, winit, atau sistem operasi:
+//! ```rust
+//! use foxgui::{FoxGui, Input};
 //!
-//! - Backend platform menerjemahkan event menjadi [`Input`].
-//! - Core menghasilkan [`DrawData`] berisi [`DrawCommand`].
-//! - Backend renderer menggambar perintah-perintah itu.
+//! let mut gui = FoxGui::new();
+//! let mut enabled = true;
+//! gui.begin_frame(Input::default());
 //!
-//! Lihat `docs/architecture.md` di repository untuk penjelasan lengkap,
-//! `docs/backend-contract.md` untuk kontrak persis yang harus dipenuhi
-//! backend renderer/platform (koordinat, DPI, warna, semantik draw
-//! command, pengukuran teks), dan folder `examples/` untuk contoh
-//! headless yang dapat dijalankan.
+//! if gui.window("Demo Window").begin() {
+//!     gui.label("Hello from FoxGui!");
+//!     gui.checkbox("Enabled", &mut enabled);
+//!     gui.window_end();
+//! }
+//!
+//! let draw_data = gui.end_frame();
+//! assert!(!draw_data.is_empty());
+//! ```
+//!
+//! ## Core/backend separation
+//!
+//! The FoxGui core has **no external dependencies** and knows
+//! nothing about wgpu, winit, or the operating system:
+//!
+//! - A platform backend translates events into [`Input`].
+//! - The core produces [`DrawData`] containing [`DrawCommand`]s.
+//! - A renderer backend draws those commands.
+//!
+//! See `docs/architecture.md` in the repository for the full
+//! explanation, `docs/backend-contract.md` for the exact contract a
+//! renderer/platform backend must satisfy (coordinates, DPI,
+//! colors, draw-command semantics, text measurement), and the
+//! `examples/` folder for runnable headless examples.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -58,6 +77,7 @@
 pub mod context;
 pub mod draw;
 pub mod geometry;
+pub(crate) mod grapheme;
 pub mod id;
 pub mod input;
 pub(crate) mod layout;

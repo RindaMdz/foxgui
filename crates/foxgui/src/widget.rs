@@ -1,34 +1,34 @@
-//! Trait [`Widget`] untuk widget yang dapat dipakai ulang / kustom.
+//! The [`Widget`] trait for reusable / custom widgets.
 //!
-//! Widget bawaan tersedia sebagai method langsung pada
-//! [`crate::FoxGui`] (`gui.button(...)`, `gui.label(...)`, dst.) karena
-//! bentuk itu paling ergonomis untuk immediate-mode. Trait ini adalah
-//! jalur ekstensi: tipe apa pun yang mengimplementasikannya dapat
-//! ditampilkan dengan `gui.add(widget)`, termasuk widget buatan pengguna
-//! yang dibangun dari widget bawaan.
+//! Built-in widgets are available as direct methods on
+//! [`crate::FoxGui`] (`gui.button(...)`, `gui.label(...)`, etc.) because
+//! that form is the most ergonomic for immediate mode. This trait is the
+//! extension path: any type implementing it can be
+//! shown with `gui.add(widget)`, including user-made widgets
+//! built from the built-in widgets.
 //!
-//! Batasan yang disengaja (temuan S2 review arsitektur): widget kustom
-//! saat ini hanya dapat **mengomposisikan** widget bawaan dan layout
-//! publik. Primitif low-level (alokasi rect sendiri, draw command
-//! sendiri, logika klik bersama) masih internal crate; membuka akses
-//! itu adalah keputusan desain tersendiri (D6) yang belum diambil,
-//! agar permukaan API publik tidak terkunci terlalu dini.
+//! A deliberate limitation (finding S2 of the architecture review): custom
+//! widgets can currently only **compose** built-in widgets and public
+//! layout. Low-level primitives (allocating your own rect, your own draw
+//! commands, shared click logic) are still crate-internal; opening that
+//! access is a separate design decision (D6) not yet made,
+//! so the public API surface is not locked in too early.
 
 use crate::context::FoxGui;
 use crate::response::Response;
 
-/// Sebuah widget yang dapat ditampilkan satu kali pada frame aktif.
+/// A widget that can be shown once on the active frame.
 ///
-/// Implementasi mengonsumsi `self` (widget immediate-mode dibuat ulang
-/// setiap frame, jadi tidak ada alasan menyimpannya).
+/// Implementations consume `self` (immediate-mode widgets are recreated
+/// every frame, so there is no reason to store them).
 pub trait Widget {
-    /// Menata, menginteraksikan, dan menggambar widget ini,
-    /// lalu mengembalikan respons interaksinya.
+    /// Lay out, interact with, and draw this widget,
+    /// then return its interaction response.
     fn ui(self, gui: &mut FoxGui) -> Response;
 }
 
 impl FoxGui {
-    /// Menampilkan widget kustom yang mengimplementasikan [`Widget`].
+    /// Show a custom widget implementing [`Widget`].
     pub fn add<W: Widget>(&mut self, widget: W) -> Response {
         widget.ui(self)
     }

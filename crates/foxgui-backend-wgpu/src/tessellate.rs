@@ -1,69 +1,69 @@
-//! Tessellation murni: `DrawData` core → segmen segitiga + item teks.
+//! Pure tessellation: core `DrawData` → triangle segments + text items.
 //!
-//! Modul ini tidak menyentuh wgpu sama sekali, sehingga seluruh
-//! keputusan geometri (rounding, border di dalam rect, butt cap,
-//! clip efektif, painter's order) dapat diuji unit tanpa GPU.
-//! [`crate::renderer`] hanya mengunggah hasilnya.
+//! This module does not touch wgpu at all, so every
+//! geometry decision (rounding, border inside the rect, butt cap,
+//! effective clip, painter's order) can be unit-tested without a GPU.
+//! [`crate::renderer`] only uploads the result.
 //!
-//! Semua koordinat keluaran adalah **piksel fisik**: koordinat logis
-//! core dikalikan `pixels_per_point` tepat satu kali di sini, sesuai
-//! kontrak `docs/backend-contract.md` butir 2.
+//! All output coordinates are **physical pixels**: the core's logical
+//! coordinates are multiplied by `pixels_per_point` exactly once here, per
+//! item 2 of the `docs/backend-contract.md` contract.
 
 use foxgui::{Color, DrawCommand, DrawData, Rect, Vec2};
 
-/// Satu vertex bentuk: posisi piksel fisik + warna RGBA float.
+/// One shape vertex: physical-pixel position + float RGBA color.
 ///
-/// Komponen warna sudah dalam ruang yang diminta render target:
-/// linear bila format target sRGB, sRGB apa adanya bila tidak
-/// (kontrak butir 3). Alpha selalu lurus.
+/// Color components are already in the space the render target wants:
+/// linear when the target format is sRGB, sRGB as-is when it is not
+/// (contract item 3). Alpha is always straight.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vertex {
-    /// Posisi dalam piksel fisik, asal kiri-atas.
+    /// Position in physical pixels, top-left origin.
     pub pos: [f32; 2],
-    /// Warna RGBA `0.0..=1.0`, alpha lurus.
+    /// RGBA color `0.0..=1.0`, straight alpha.
     pub color: [f32; 4],
 }
 
-/// Satu perintah teks yang siap diserahkan ke renderer teks.
+/// One text command ready to hand to the text renderer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextItem {
-    /// Kiri-atas kotak baris dalam piksel fisik.
+    /// Top-left of the line box in physical pixels.
     pub pos: [f32; 2],
-    /// String satu baris yang digambar.
+    /// The single-line string to draw.
     pub text: String,
-    /// Warna teks sRGB (renderer teks mengonversi sesuai format target).
+    /// sRGB text color (the text renderer converts per the target format).
     pub color: Color,
-    /// Ukuran em dalam piksel fisik (`font_size` logis × skala DPI).
+    /// Em size in physical pixels (logical `font_size` × DPI scale).
     pub font_size_px: f32,
-    /// Clip efektif dalam piksel fisik: `[kiri, atas, kanan, bawah]`.
+    /// Effective clip in physical pixels: `[left, top, right, bottom]`.
     pub clip: [f32; 4],
 }
 
-/// Satu segmen gambar berurutan dengan clip yang sama.
+/// One run of drawing with the same clip.
 ///
-/// Urutan segmen persis painter's order core; renderer menggambar
-/// segmen satu per satu tanpa mengurutkan ulang, termasuk melintasi
-/// perubahan clip dan pergantian bentuk/teks (kontrak butir 4).
+/// Segment order is exactly the core's painter's order; the renderer draws
+/// segments one by one without reordering, including across
+/// clip changes and shape/text switches (contract item 4).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Segment {
-    /// Segitiga-segitiga bentuk dengan satu scissor.
+    /// Shape triangles with one scissor.
     Shapes {
-        /// Clip efektif piksel fisik `[kiri, atas, kanan, bawah]`.
+        /// Effective physical-pixel clip `[left, top, right, bottom]`.
         clip: [f32; 4],
-        /// Vertex segitiga (kelipatan tiga).
+        /// Triangle vertices (a multiple of three).
         vertices: Vec<Vertex>,
     },
-    /// Teks-teks berurutan dengan clip yang sama.
+    /// Consecutive texts with the same clip.
     Texts {
-        /// Clip efektif piksel fisik `[kiri, atas, kanan, bawah]`.
+        /// Effective physical-pixel clip `[left, top, right, bottom]`.
         clip: [f32; 4],
-        /// Item teks dalam urutan gambar.
+        /// Text items in drawing order.
         items: Vec<TextItem>,
     },
 }
 
 impl Segment {
-    /// Clip efektif segmen ini dalam piksel fisik.
+    /// This segment's effective clip in physical pixels.
     pub fn clip(&self) -> [f32; 4] {
         match self {
             Segment::Shapes { clip, .. } | Segment::Texts { clip, .. } => *clip,
@@ -71,13 +71,13 @@ impl Segment {
     }
 }
 
-/// Mengubah `DrawData` menjadi segmen-segmen siap gambar.
+/// Converts `DrawData` into ready-to-draw segments.
 ///
-/// `target_is_srgb` menentukan ruang warna vertex bentuk (kontrak
-/// butir 3): `true` → nilai linear untuk target `*Srgb`, `false` →
-/// nilai sRGB apa adanya. Warna teks selalu diserahkan sebagai byte
-/// sRGB; renderer teks (glyphon) mengonversinya sendiri berdasarkan
-/// format atlas/target yang sama.
+/// `target_is_srgb` determines the shape-vertex color space (contract
+/// item 3): `true` → linear values for `*Srgb` targets, `false` →
+/// sRGB values as-is. Text color is always handed over as sRGB
+/// bytes; the text renderer (glyphon) converts it itself based on the
+/// same atlas/target format.
 pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment> {
     let scale = draw_data.pixels_per_point;
     let initial_clip = [
@@ -157,16 +157,16 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
                 push_text(&mut segments, clip, item);
             }
             DrawCommand::PushClip { rect } => {
-                // Rect dari core sudah clip efektif (kontrak butir 5):
-                // ganti apa adanya, tanpa intersect tambahan.
+                // The rect from the core is already the effective clip (contract item 5):
+                // replace as-is, without additional intersection.
                 clip_stack.push(rect_to_clip(*rect, scale));
             }
             DrawCommand::PopClip if clip_stack.len() > 1 => {
                 clip_stack.pop();
             }
             DrawCommand::PopClip => {}
-            // DrawCommand #[non_exhaustive]: abaikan perintah yang
-            // belum dikenal backend ini, jangan panic (kontrak butir 4).
+            // DrawCommand is #[non_exhaustive]: ignore commands this
+            // backend does not know yet, do not panic (contract item 4).
             _ => {}
         }
     }
@@ -217,19 +217,19 @@ fn push_text(segments: &mut Vec<Segment>, clip: [f32; 4], item: TextItem) {
     });
 }
 
-/// Jumlah segmen per sudut membulat. Cukup halus untuk radius UI
-/// umum tanpa membengkakkan vertex.
+/// Number of segments per rounded corner. Smooth enough for typical UI
+/// radii without bloating the vertex count.
 const CORNER_SEGMENTS: usize = 8;
 
-/// Titik-titik keliling rect membulat (searah jarum jam dari kiri-atas),
-/// dalam koordinat logis. Selalu `4 * (CORNER_SEGMENTS + 1)` titik agar
-/// cincin border dapat memasangkan titik luar/dalam satu-satu.
+/// Perimeter points of a rounded rect (clockwise from top-left),
+/// in logical coordinates. Always `4 * (CORNER_SEGMENTS + 1)` points so
+/// the border ring can pair outer/inner points one-to-one.
 fn rounded_rect_outline(rect: Rect, rounding: f32) -> Vec<Vec2> {
     let r = sanitize_rounding(rounding, rect);
     let min = rect.min;
     let max = rect.max();
-    // Pusat lengkung tiap sudut: kanan-atas, kanan-bawah, kiri-bawah,
-    // kiri-atas, dengan sudut awal masing-masing.
+    // Arc center of each corner: top-right, bottom-right, bottom-left,
+    // top-left, with their respective start angles.
     let corners = [
         (Vec2::new(max.x - r, min.y + r), -90.0_f32),
         (Vec2::new(max.x - r, max.y - r), 0.0),
@@ -263,7 +263,7 @@ fn vertex(pos: Vec2, color: [f32; 4], scale: f32) -> Vertex {
     }
 }
 
-/// Rect terisi + border cincin di tepi dalam (kontrak butir 4).
+/// Filled rect + ring border at the inner edge (contract item 4).
 fn tessellate_rect(
     out: &mut Vec<Vertex>,
     rect: Rect,
@@ -274,10 +274,10 @@ fn tessellate_rect(
     scale: f32,
 ) {
     if !(rect.width() > 0.0 && rect.height() > 0.0) {
-        return; // nol/negatif/NaN tidak menggambar
+        return; // zero/negative/NaN draws nothing
     }
     let outline = rounded_rect_outline(rect, rounding);
-    // Isian: triangle fan dari titik tengah.
+    // Fill: triangle fan from the center point.
     let center = rect.center();
     for i in 0..outline.len() {
         let a = outline[i];
@@ -286,8 +286,8 @@ fn tessellate_rect(
         out.push(vertex(a, fill, scale));
         out.push(vertex(b, fill, scale));
     }
-    // Border: cincin antara keliling luar dan rect yang menyusut
-    // sebesar border_width, seluruhnya di dalam rect.
+    // Border: ring between the outer perimeter and the rect shrunk
+    // by border_width, entirely inside the rect.
     if border_width.is_finite() && border_width > 0.0 {
         let bw = border_width.min(rect.width().min(rect.height()) / 2.0);
         let inner_rect = rect.shrink(bw);
@@ -303,8 +303,8 @@ fn tessellate_rect(
                 out.push(vertex(outline[j], border, scale));
             }
         } else {
-            // Border menelan seluruh rect: gambar kelilingnya sebagai
-            // isian warna border di atas isian.
+            // Border swallows the whole rect: draw its perimeter as a
+            // border-color fill on top of the fill.
             for i in 0..outline.len() {
                 let a = outline[i];
                 let b = outline[(i + 1) % outline.len()];
@@ -344,8 +344,8 @@ fn tessellate_circle(
     }
 }
 
-/// Garis berpusat pada segmen dengan butt cap (kontrak butir 4):
-/// quad tegak lurus arah garis, tidak memanjang melewati ujung.
+/// Line centered on the segment with a butt cap (contract item 4):
+/// a quad perpendicular to the line direction, not extending past the ends.
 fn tessellate_line(
     out: &mut Vec<Vertex>,
     from: Vec2,
@@ -422,7 +422,7 @@ mod tests {
                 v.pos
             );
         }
-        // Ada vertex isian merah dan vertex border biru.
+        // There is a red fill vertex and a blue border vertex.
         assert!(vertices.iter().any(|v| v.color[0] == 1.0));
         assert!(vertices.iter().any(|v| v.color[2] == 1.0));
     }
@@ -435,7 +435,7 @@ mod tests {
         };
         assert_eq!(*clip, [0.0, 0.0, 400.0, 200.0]);
         let max_x = vertices.iter().map(|v| v.pos[0]).fold(0.0, f32::max);
-        assert_eq!(max_x, 100.0); // (10+40) logis × 2, bukan × 4
+        assert_eq!(max_x, 100.0); // (10+40) logical × 2, not × 4
     }
 
     #[test]
@@ -444,8 +444,8 @@ mod tests {
         let Segment::Shapes { vertices, .. } = &segments[0] else {
             panic!("segmen bentuk");
         };
-        // Merah murni 255 tetap 1.0 di linear; biru border juga.
-        // Warna tengah membedakan: pakai abu-abu.
+        // Pure red 255 stays 1.0 in linear; so does the blue border.
+        // A mid color distinguishes them: use gray.
         let gray = DrawCommand::Circle {
             center: Vec2::new(50.0, 50.0),
             radius: 5.0,
@@ -487,8 +487,8 @@ mod tests {
             ),
             false,
         );
-        // Bentuk, teks, bentuk(clip), teks(clip), teks: tidak digabung
-        // melintasi clip/teks dan urutan tidak berubah.
+        // Shapes, text, shapes(clip), text(clip), text: not merged
+        // across clip/text and the order does not change.
         assert_eq!(segments.len(), 5);
         assert!(matches!(segments[0], Segment::Shapes { .. }));
         assert!(matches!(segments[1], Segment::Texts { .. }));

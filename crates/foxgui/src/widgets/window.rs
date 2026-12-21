@@ -1,52 +1,51 @@
-//! Widget window/panel: title bar yang dapat diseret, collapse,
-//! resize dari tepi/sudut, clipping konten, dan scrollbar vertikal.
+//! Window/panel widget: draggable title bar, collapse, resize from
+//! edges/corners, content clipping, and a vertical scrollbar.
 //!
-//! Dua gaya pemakaian:
+//! Two usage styles:
 //!
 //! ```no_run
 //! # use foxgui::{FoxGui, Input};
 //! # let mut gui = FoxGui::new();
 //! # gui.begin_frame(Input::default());
-//! // Gaya begin/end (seperti contoh di README):
+//! // Begin/end style (as in the README example):
 //! if gui.window("Demo").begin() {
 //!     gui.label("Halo");
 //!     gui.window_end();
 //! }
-//! // Gaya closure (tidak bisa lupa menutup):
+//! // Closure style (cannot forget to close):
 //! gui.window("Demo 2").show(|gui| {
 //!     gui.label("Halo lagi");
 //! });
 //! # let _ = gui.end_frame();
 //! ```
 //!
-//! ## Interaksi window
+//! ## Window interaction
 //!
-//! - **Pindah**: seret title bar. Posisi di-clamp agar title bar
-//!   selalu dapat diraih kembali di dalam area gambar.
-//! - **Collapse**: klik tombol chevron di kanan title bar, atau klik
-//!   ganda title bar. Saat collapsed hanya title bar yang tampil;
-//!   `begin()` tetap mengembalikan `true`, `window_end()` tetap
-//!   wajib, dan konten yang dibangun di dalamnya tidak digambar dan
-//!   tidak interaktif. State collapse persisten per Id window dan
-//!   dapat diatur programatik lewat
+//! - **Move**: drag the title bar. The position is clamped so the
+//!   title bar can always be grabbed again inside the draw area.
+//! - **Collapse**: click the chevron button at the right of the
+//!   title bar, or double-click the title bar. When collapsed only
+//!   the title bar is shown; `begin()` still returns `true`,
+//!   `window_end()` is still required, and content built inside is
+//!   not drawn and not interactive. Collapse state is persistent per
+//!   window Id and can be set programmatically via
 //!   [`WindowBuilder::collapsed`]/[`WindowBuilder::default_collapsed`]
-//!   serta [`FoxGui::set_window_collapsed`].
-//! - **Resize**: seret tepi kanan, tepi bawah, atau sudut
-//!   kanan-bawah. Ukuran persisten per Id window dengan batas
-//!   minimum [`MIN_WINDOW_SIZE`]; bentuk kursor mengikuti zona yang
-//!   di-hover lewat `DrawData::mouse_cursor`. Saat collapsed hanya
-//!   lebar yang dapat diubah.
-//! - **Scroll**: roda mouse di atas window teratas, atau scrollbar
-//!   vertikal yang tampil saat konten melebihi area konten — thumb
-//!   dapat diseret, klik track melompat satu halaman. Scroll selalu
-//!   di-clamp ke batas konten; konten yang muat tidak dapat digulir
-//!   dan tidak menampilkan scrollbar.
+//!   and [`FoxGui::set_window_collapsed`].
+//! - **Resize**: drag the right edge, bottom edge, or bottom-right
+//!   corner. Size is persistent per window Id with a minimum bound
+//!   of [`MIN_WINDOW_SIZE`]; the cursor shape follows the hovered
+//!   zone via `DrawData::mouse_cursor`. When collapsed only the
+//!   width can be changed.
+//! - **Scroll**: mouse wheel over the topmost window, or the
+//!   vertical scrollbar shown when content exceeds the content area
+//!   — the thumb can be dragged, clicking the track jumps one page.
+//!   Scroll is always clamped to the content bounds; content that
+//!   fits cannot be scrolled and shows no scrollbar.
 //!
-//! [`WindowBuilder::position`]/[`WindowBuilder::size`] adalah nilai
-//! eksplisit yang dipakai apa adanya setiap frame (seretan pengguna
-//! tidak bertahan); pakai
+//! [`WindowBuilder::position`]/[`WindowBuilder::size`] are explicit
+//! values used as-is every frame (user drags do not persist); use
 //! [`WindowBuilder::initial_position`]/[`WindowBuilder::initial_size`]
-//! untuk nilai awal saja yang kemudian dimiliki pengguna.
+//! for initial values only, afterwards owned by the user.
 
 use crate::context::FoxGui;
 use crate::draw::{DrawCommand, MouseCursor};
@@ -56,24 +55,26 @@ use crate::input::MouseButton;
 use crate::layout::{Direction, LayoutFrame};
 use crate::state::{scrollbar_geom, WindowFrame, WindowState, SCROLLBAR_WIDTH};
 
-/// Ukuran window bawaan.
+/// Default window size.
 const DEFAULT_SIZE: Vec2 = Vec2::new(340.0, 260.0);
-/// Ukuran minimum window hasil resize.
+/// Minimum window size from resizing.
 pub const MIN_WINDOW_SIZE: Vec2 = Vec2::new(160.0, 90.0);
-/// Piksel konten yang digeser per satu satuan `scroll_delta`.
+/// Content pixels shifted per one unit of `scroll_delta`.
 const SCROLL_PIXELS_PER_UNIT: f32 = 24.0;
-/// Setengah ketebalan zona resize tepi (zona membentang sejauh ini
-/// ke dalam dan ke luar border window).
+/// Half the thickness of an edge resize zone (the zone extends this
+/// far inside and outside the window border).
 const RESIZE_GRIP_HALF: f32 = 4.0;
-/// Jarak waktu maksimum dua tekanan title bar agar dihitung klik ganda.
+/// Maximum time between two title bar presses to count as a double
+/// click.
 const DOUBLE_CLICK_SECONDS: f32 = 0.4;
-/// Jarak posisi maksimum dua tekanan title bar untuk klik ganda.
+/// Maximum position distance between two title bar presses for a
+/// double click.
 const DOUBLE_CLICK_DISTANCE: f32 = 6.0;
 
-/// Builder window yang dikembalikan [`FoxGui::window`].
-/// Dikonsumsi oleh [`WindowBuilder::begin`] atau [`WindowBuilder::show`];
-/// membuangnya tanpa salah satu dari keduanya tidak menggambar apa pun,
-/// jadi compiler memperingatkan lewat `#[must_use]`.
+/// Window builder returned by [`FoxGui::window`].
+/// Consumed by [`WindowBuilder::begin`] or [`WindowBuilder::show`];
+/// dropping it without either draws nothing, so the compiler warns
+/// via `#[must_use]`.
 #[derive(Debug)]
 #[must_use = "WindowBuilder tidak menggambar apa pun sampai begin() atau show() dipanggil"]
 pub struct WindowBuilder<'a> {
@@ -88,65 +89,67 @@ pub struct WindowBuilder<'a> {
 }
 
 impl<'a> WindowBuilder<'a> {
-    /// Posisi eksplisit window. Bila diberikan, posisi ini dipakai apa
-    /// adanya setiap frame (seret title bar tidak akan bertahan).
-    /// Tanpa ini, posisi awal berjenjang dan dapat diseret pengguna.
+    /// Explicit window position. If given, this position is used
+    /// as-is every frame (title bar drags will not persist).
+    /// Without it, the initial position cascades and can be dragged
+    /// by the user.
     pub fn position(mut self, position: Vec2) -> Self {
         self.position = Some(position);
         self
     }
 
-    /// Ukuran eksplisit window, dipakai apa adanya setiap frame
-    /// (resize pengguna tidak akan bertahan). Untuk ukuran awal saja
-    /// gunakan [`WindowBuilder::initial_size`].
+    /// Explicit window size, used as-is every frame (user resizing
+    /// will not persist). For an initial size only, use
+    /// [`WindowBuilder::initial_size`].
     pub fn size(mut self, size: Vec2) -> Self {
         self.size = Some(size);
         self
     }
 
-    /// Posisi awal window, hanya dipakai saat window pertama kali
-    /// muncul; sesudah itu posisi dimiliki pengguna (dapat diseret).
+    /// Initial window position, only used when the window first
+    /// appears; afterwards the position is owned by the user (can be
+    /// dragged).
     pub fn initial_position(mut self, position: Vec2) -> Self {
         self.initial_position = Some(position);
         self
     }
 
-    /// Ukuran awal window, hanya dipakai saat window pertama kali
-    /// muncul; sesudah itu ukuran dimiliki pengguna (dapat di-resize).
+    /// Initial window size, only used when the window first appears;
+    /// afterwards the size is owned by the user (can be resized).
     pub fn initial_size(mut self, size: Vec2) -> Self {
         self.initial_size = Some(size);
         self
     }
 
-    /// Mengatur status collapsed secara programatik setiap frame
-    /// (mode terkendali): nilai ini ditegakkan kembali tiap frame,
-    /// jadi klik chevron/klik ganda pengguna hanya berlaku satu
-    /// frame. Untuk nilai awal saja gunakan
+    /// Sets the collapsed status programmatically every frame
+    /// (controlled mode): this value is re-enforced each frame, so a
+    /// user chevron click/double click only applies for one frame.
+    /// For an initial value only, use
     /// [`WindowBuilder::default_collapsed`].
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = Some(collapsed);
         self
     }
 
-    /// Status collapsed awal, hanya dipakai saat window pertama kali
-    /// muncul; sesudah itu pengguna yang mengendalikan lewat chevron
-    /// atau klik ganda title bar.
+    /// Initial collapsed status, only used when the window first
+    /// appears; afterwards the user controls it via the chevron or
+    /// double-clicking the title bar.
     pub fn default_collapsed(mut self, collapsed: bool) -> Self {
         self.default_collapsed = collapsed;
         self
     }
 
-    /// Membuka window. Mengembalikan `true` bila konten harus
-    /// dibangun — termasuk saat window collapsed: konten tetap
-    /// dibangun oleh kode aplikasi tetapi tidak digambar dan tidak
-    /// interaktif, dan [`FoxGui::window_end`] tetap wajib dipanggil.
+    /// Opens the window. Returns `true` if content should be built —
+    /// including when the window is collapsed: content is still built
+    /// by application code but is not drawn and not interactive, and
+    /// [`FoxGui::window_end`] must still be called.
     ///
-    /// **Kontrak `false`** (mengikat sejak sekarang, sebelum ada jalur
-    /// yang mengembalikannya): `false` berarti window tidak dibuka —
-    /// tidak ada layout, clip, scope ID, atau state window yang
-    /// didorong, konten tidak boleh digambar, dan
-    /// [`FoxGui::window_end`] **tidak boleh** dipanggil. Karena itu pola
-    /// resmi menaruh `window_end()` *di dalam* `if begin() { ... }`:
+    /// **The `false` contract** (binding from now on, before any path
+    /// returns it): `false` means the window was not opened — no
+    /// layout, clip, ID scope, or window state was pushed, content
+    /// must not be drawn, and [`FoxGui::window_end`] **must not** be
+    /// called. That is why the official pattern puts `window_end()`
+    /// *inside* `if begin() { ... }`:
     ///
     /// ```no_run
     /// # use foxgui::{FoxGui, Input};
@@ -161,7 +164,7 @@ impl<'a> WindowBuilder<'a> {
     ///
     /// # Panics
     ///
-    /// Panic bila dipanggil di luar frame.
+    /// Panics if called outside a frame.
     pub fn begin(self) -> bool {
         let Self {
             gui,
@@ -186,17 +189,17 @@ impl<'a> WindowBuilder<'a> {
         )
     }
 
-    /// Membuka window, menjalankan closure konten, lalu menutupnya.
+    /// Opens the window, runs the content closure, then closes it.
     ///
-    /// Mengembalikan hasil closure, atau `None` bila window tidak
-    /// dibuka (`begin()` mengembalikan `false`; closure tidak
-    /// dijalankan dan tidak ada yang perlu ditutup). Saat window
-    /// collapsed closure tetap dijalankan, tetapi widget di dalamnya
-    /// tidak digambar dan tidak interaktif.
+    /// Returns the closure's result, or `None` if the window was not
+    /// opened (`begin()` returned `false`; the closure is not run and
+    /// there is nothing to close). When the window is collapsed the
+    /// closure still runs, but widgets inside it are not drawn and
+    /// not interactive.
     ///
     /// # Panics
     ///
-    /// Panic bila dipanggil di luar frame.
+    /// Panics if called outside a frame.
     pub fn show<R>(self, content: impl FnOnce(&mut FoxGui) -> R) -> Option<R> {
         let Self {
             gui,
@@ -228,7 +231,7 @@ impl<'a> WindowBuilder<'a> {
     }
 }
 
-/// Opsi builder yang diteruskan ke `begin_window`.
+/// Builder options forwarded to `begin_window`.
 pub(crate) struct WindowOptions {
     position: Option<Vec2>,
     size: Option<Vec2>,
@@ -239,7 +242,7 @@ pub(crate) struct WindowOptions {
 }
 
 impl FoxGui {
-    /// Memulai builder window berjudul `title`.
+    /// Starts a window builder titled `title`.
     pub fn window(&mut self, title: &str) -> WindowBuilder<'_> {
         WindowBuilder {
             gui: self,
@@ -253,8 +256,8 @@ impl FoxGui {
         }
     }
 
-    /// Apakah window berjudul `title` (di scope Id saat ini) sedang
-    /// collapsed. `false` bila window belum pernah muncul.
+    /// Whether the window titled `title` (in the current Id scope) is
+    /// collapsed. `false` if the window has never appeared.
     pub fn is_window_collapsed(&self, title: &str) -> bool {
         let id = self.make_id(title);
         self.state()
@@ -263,10 +266,10 @@ impl FoxGui {
             .is_some_and(|state| state.collapsed)
     }
 
-    /// Mengatur status collapsed window berjudul `title` (di scope Id
-    /// saat ini) secara programatik. Berlaku mulai frame berikutnya
-    /// window itu dibangun; window yang belum pernah muncul mengingat
-    /// nilai ini sebagai status awalnya.
+    /// Sets the collapsed status of the window titled `title` (in the
+    /// current Id scope) programmatically. Takes effect from the next
+    /// frame that window is built; a window that has never appeared
+    /// remembers this value as its initial status.
     pub fn set_window_collapsed(&mut self, title: &str, collapsed: bool) {
         let id = self.make_id(title);
         let cascade = 20.0 + 24.0 * (self.known_window_count() % 8) as f32;
@@ -280,15 +283,14 @@ impl FoxGui {
         state.collapsed = collapsed;
     }
 
-    /// Menutup window terakhir yang dibuka dengan `begin()` yang
-    /// mengembalikan `true` (termasuk window collapsed).
+    /// Closes the most recently opened window whose `begin()` returned
+    /// `true` (including a collapsed window).
     ///
     /// # Panics
     ///
-    /// Panic di luar frame, atau bila tidak ada window yang sedang
-    /// terbuka pada frame ini (termasuk setelah `begin()` yang
-    /// mengembalikan `false` — lihat kontraknya di
-    /// [`WindowBuilder::begin`]).
+    /// Panics outside a frame, or if no window is currently open in
+    /// this frame (including after a `begin()` that returned
+    /// `false` — see its contract in [`WindowBuilder::begin`]).
     pub fn window_end(&mut self) {
         self.assert_frame_active("window_end");
         assert!(
@@ -309,10 +311,10 @@ impl FoxGui {
         let down = self.input().is_mouse_down(MouseButton::Left);
         let released = self.input().is_mouse_released(MouseButton::Left);
 
-        // --- State persisten: posisi, ukuran, collapse, scroll ---
-        // Cascade dari jumlah window yang sudah dikenal, bukan yang
-        // sedang terbuka, agar window berurutan tidak bertumpuk persis
-        // di titik yang sama (S4).
+        // --- Persistent state: position, size, collapse, scroll ---
+        // Cascade from the number of already-known windows, not the
+        // currently open ones, so sequential windows do not stack
+        // exactly on the same point (S4).
         let cascade = 20.0 + 24.0 * (self.known_window_count() % 8) as f32;
         let (mut pos, mut size, mut collapsed, content_height) = {
             let state = self.state_mut().windows.entry(id).or_insert(WindowState {
@@ -338,9 +340,9 @@ impl FoxGui {
         };
 
         if parent_suppressed {
-            // Window di dalam window collapsed: tidak digambar, tidak
-            // interaktif, tidak didaftarkan untuk oklusi. Stack tetap
-            // didorong agar begin/end seimbang.
+            // Window inside a collapsed window: not drawn, not
+            // interactive, not registered for occlusion. The stacks
+            // are still pushed so begin/end balance.
             let rect = Rect::new(pos, Vec2::new(size.x, title_height));
             self.push_clip(rect);
             self.push_id(title);
@@ -376,11 +378,11 @@ impl FoxGui {
             None
         };
 
-        // --- Interaksi chrome, sebelum konten ---
-        // Urutan prioritas hit-test (first-wins): sudut resize,
-        // scrollbar, tepi resize, tombol collapse, title bar. Semua
-        // diinteraksikan di sini agar menang atas widget konten yang
-        // tumpang tindih di dekat tepi.
+        // --- Chrome interaction, before content ---
+        // Hit-test priority order (first-wins): resize corner,
+        // scrollbar, resize edges, collapse button, title bar. All
+        // are interacted with here so they win over content widgets
+        // overlapping near the edges.
         let corner_id = Id::derive(id, "##resize-corner");
         let right_id = Id::derive(id, "##resize-right");
         let bottom_id = Id::derive(id, "##resize-bottom");
@@ -409,8 +411,8 @@ impl FoxGui {
             grip * 2.0,
         );
 
-        // Zona resize: sudut, lalu scrollbar, lalu tepi. Saat
-        // collapsed hanya lebar yang dapat diubah.
+        // Resize zones: corner, then scrollbar, then edges. When
+        // collapsed only the width can be changed.
         let mut resize_hover: Option<MouseCursor> = None;
         if !collapsed {
             let corner = self.interact_in_window(corner_id, corner_rect, Some(id));
@@ -420,7 +422,7 @@ impl FoxGui {
             self.update_resize_drag(corner_id, true, true, mouse, pressed, down, &mut size);
         }
 
-        // Scrollbar: drag thumb / klik track lompat halaman.
+        // Scrollbar: drag the thumb / click the track to jump a page.
         let mut scrollbar_hot = false;
         let mut scrollbar_active = false;
         if let Some(geom) = scrollbar {
@@ -432,7 +434,7 @@ impl FoxGui {
                     self.state_mut().scrollbar_drag =
                         Some((scrollbar_id, mouse.y - geom.thumb.min.y));
                 } else {
-                    // Klik track: lompat satu halaman ke arah klik.
+                    // Track click: jump one page toward the click.
                     let delta = if mouse.y < geom.thumb.min.y {
                         -viewport_height
                     } else {
@@ -475,8 +477,8 @@ impl FoxGui {
         }
         size = sanitize_window_size(size);
 
-        // Tombol collapse (chevron) di kanan title bar, agar area
-        // seret title di kiri dan judul tidak terganggu.
+        // Collapse button (chevron) at the right of the title bar, so
+        // the title drag area on the left and the title are undisturbed.
         let button_size = (title_height - 12.0).max(8.0);
         let collapse_rect = Rect::new(
             Vec2::new(
@@ -490,9 +492,9 @@ impl FoxGui {
             collapsed = !collapsed;
         }
 
-        // Title bar: seret untuk pindah, klik ganda untuk collapse.
-        // Tombol collapse yang di-hover sudah memenangkan hot frame
-        // ini, jadi title bar tidak ikut hover/aktif di atasnya.
+        // Title bar: drag to move, double-click to collapse.
+        // A hovered collapse button has already won hot this frame,
+        // so the title bar does not also hover/activate on top of it.
         let title_rect = Rect::new(pos, Vec2::new(size.x, title_height));
         let title_response = self.interact_in_window(id, title_rect, Some(id));
         if title_response.hovered() && pressed {
@@ -509,8 +511,8 @@ impl FoxGui {
                 collapsed = !collapsed;
                 self.state_mut().last_title_press = None;
                 self.state_mut().window_drag_offset = None;
-                // Batalkan drag: tekanan kedua adalah perintah
-                // collapse, bukan awal seretan.
+                // Cancel the drag: the second press is a collapse
+                // command, not the start of a drag.
                 if self.is_active(id) {
                     self.state_mut().active = None;
                 }
@@ -529,7 +531,7 @@ impl FoxGui {
             self.state_mut().window_drag_offset = None;
         }
 
-        // Simpan kembali state hasil interaksi frame ini.
+        // Store back this frame's interaction results.
         let visible_height = if collapsed { title_height } else { size.y };
         let rect = Rect::new(pos, Vec2::new(size.x, visible_height));
         {
@@ -546,8 +548,8 @@ impl FoxGui {
             state.scroll_y = state.scroll_y.clamp(0.0, max_scroll);
         }
 
-        // Scroll roda mouse: hanya window teratas di bawah mouse,
-        // ter-clamp ke batas konten, tidak saat collapsed.
+        // Mouse wheel scrolling: only the topmost window under the
+        // mouse, clamped to the content bounds, not when collapsed.
         let scroll_delta = self.input().scroll_delta.y;
         if !collapsed && scroll_delta != 0.0 && rect.contains(mouse) && self.mouse_reaches(Some(id))
         {
@@ -559,8 +561,8 @@ impl FoxGui {
         }
         let scroll_y = self.scroll_of(id).clamp(0.0, max_scroll);
 
-        // Geometri scrollbar final untuk digambar di window_end,
-        // mengikuti scroll dan ukuran setelah interaksi frame ini.
+        // Final scrollbar geometry to draw in window_end, following
+        // scroll and size after this frame's interaction.
         let scrollbar = if !collapsed && max_scroll > 0.0 {
             Some(scrollbar_geom(
                 rect,
@@ -573,16 +575,18 @@ impl FoxGui {
             None
         };
 
-        // Catat rect final untuk gating oklusi dan wants_mouse_input.
-        // Saat collapsed rect-nya hanya setinggi title bar, jadi area
-        // di bawahnya bebas untuk window/widget lain frame berikutnya.
+        // Record the final rect for occlusion gating and
+        // wants_mouse_input. When collapsed its rect is only as tall
+        // as the title bar, so the area below it is free for other
+        // windows/widgets next frame.
         self.register_window(id, rect);
 
-        // Window menempati ruang di layout induk agar widget sesudahnya
-        // diletakkan di bawahnya, walaupun posisi gambarnya absolut.
+        // The window occupies space in the parent layout so following
+        // widgets are placed below it, even though its draw position
+        // is absolute.
         let _ = self.allocate(rect.size);
 
-        // --- Gambar latar + title bar + chevron ---
+        // --- Draw background + title bar + chevron ---
         let colors = self.style().colors;
         self.draw(DrawCommand::Rect {
             rect,
@@ -598,8 +602,7 @@ impl FoxGui {
             border_width: 0.0,
             border_color: crate::style::Color::TRANSPARENT,
         });
-        // Chevron: menunjuk ke bawah saat terbuka, ke kanan saat
-        // collapsed.
+        // Chevron: points down when open, right when collapsed.
         let c = collapse_rect.center();
         let r = button_size * 0.28;
         let (a, b, d) = if collapsed {
@@ -635,7 +638,7 @@ impl FoxGui {
             });
         }
 
-        // --- Siapkan area konten: clip + scope ID + layout vertikal ---
+        // --- Prepare the content area: clip + ID scope + vertical layout ---
         let padding = self.style().window_padding;
         let content_rect = Rect::new(
             Vec2::new(pos.x, pos.y + title_height),
@@ -647,8 +650,8 @@ impl FoxGui {
             pos.x + padding.x,
             pos.y + title_height + padding.y - scroll_y,
         );
-        // Lebar konten dikurangi scrollbar agar widget tidak berada
-        // di bawahnya.
+        // Content width is reduced by the scrollbar so widgets do
+        // not sit underneath it.
         let scrollbar_reserve = if scrollbar.is_some() {
             SCROLLBAR_WIDTH + 4.0
         } else {
@@ -693,8 +696,9 @@ impl FoxGui {
         }
     }
 
-    /// Memperbarui drag resize satu zona: mencatat titik awal saat
-    /// zona ditekan dan menerapkan delta mouse selama diseret.
+    /// Updates one resize zone's drag: records the starting point
+    /// when the zone is pressed and applies the mouse delta while
+    /// dragged.
     #[allow(clippy::too_many_arguments)]
     fn update_resize_drag(
         &mut self,
@@ -734,7 +738,7 @@ impl FoxGui {
     }
 }
 
-/// Ukuran window yang sah: berhingga dan tidak di bawah minimum.
+/// A valid window size: finite and not below the minimum.
 fn sanitize_window_size(size: Vec2) -> Vec2 {
     fn axis(value: f32, min: f32, fallback: f32) -> f32 {
         if value.is_finite() {
@@ -749,9 +753,9 @@ fn sanitize_window_size(size: Vec2) -> Vec2 {
     )
 }
 
-/// Meng-clamp posisi hasil seretan agar title bar selalu dapat
-/// diraih: minimal 80 piksel lebar title dan seluruh tinggi title
-/// bar tetap di dalam area gambar (S4).
+/// Clamps a dragged position so the title bar always remains
+/// reachable: at least 80 pixels of title width and the full title
+/// bar height stay inside the draw area (S4).
 fn clamp_window_pos(pos: Vec2, size: Vec2, title_height: f32, area: Vec2) -> Vec2 {
     if !area.x.is_finite() || !area.y.is_finite() || area.x <= 0.0 || area.y <= 0.0 {
         return pos;
