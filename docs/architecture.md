@@ -32,9 +32,14 @@ crates/
   bentuk/teks dengan clip masing-masing di-submit berurutan dalam
   render pass terpisah. Target sRGB menerima warna linear (blending
   linear), target non-sRGB menerima sRGB apa adanya.
-- Teks digambar glyphon dengan font sistem; pengukuran layout masih
-  aproksimasi core sampai Tahap 3 memasang metrik asli lewat
-  `TextMeasurer`.
+- Teks digambar glyphon dengan font sistem dan diukur
+  `CosmicTextMeasurer` (Tahap 3) yang berbagi satu `FontSystem`
+  cosmic-text yang sama dengan renderer (modul `text` backend),
+  membentuk buffer shaping lewat helper yang sama, meng-cache
+  hasil ukur per teks+ukuran (batas 512 entri), dan jatuh ke
+  aproksimasi core bila tidak ada font sistem. Runner memasang
+  measurer itu otomatis sebelum frame pertama; keluarga font
+  dipilih lewat `AppConfig::font_family`.
 - Loop redraw berkelanjutan dibatasi vsync: sederhana dan benar
   untuk kursor berkedip/drag/hover; invalidasi on-demand menyusul.
 
@@ -173,7 +178,15 @@ jangan mengandalkan lebarnya untuk keselarasan piksel-sempurna.
 
 Backend font memasang metrik sebenarnya sekali lewat
 `gui.set_text_measurer(...)` dan seluruh widget langsung memakainya,
-tanpa perubahan API widget. Measurer disimpan sebagai trait object
+tanpa perubahan API widget. Backend wgpu resmi melakukannya
+otomatis di runner (Tahap 3): `CosmicTextMeasurer` dan renderer
+glyphon berbagi satu `FontSystem` cosmic-text (`Arc<Mutex<…>>`,
+karena shaping butuh `&mut` sedangkan `measure` menerima `&self`
+dan trait object core mensyaratkan `Send`) serta helper shaping
+yang sama, dengan tinggi kotak baris `font_size * 1.2` di kedua
+sisi dan cache hasil ukur terbatas. Tanpa font sistem, measurer
+jatuh ke aproksimasi core dan tidak panic; tidak ada font bundel
+di repository. Measurer disimpan sebagai trait object
 (`Box<dyn TextMeasurer + Send>`) agar tipe font backend tidak merembet
 menjadi parameter generik `FoxGui`; closure `Fn(&str, f32) -> Vec2`
 juga memenuhi trait. Kontrak hasil ukur (advance width + tinggi kotak
@@ -209,9 +222,12 @@ konten (konten dapat digulir melewati ujungnya).
 
 ## Yang sengaja belum ada
 
-Font atlas/metrik teks asli, seleksi teks/clipboard/IME, collapse &
-resize window, menu, tabel, docking, layout lanjutan, animasi, dan
-aksesibilitas. Semuanya direncanakan di atas fondasi ini tanpa mengubah
+Seleksi teks/clipboard/IME, collapse & resize window, menu, tabel,
+docking, layout lanjutan, animasi, dan aksesibilitas. (Font
+atlas/metrik teks asli selesai di Tahap 3 lewat atlas internal
+glyphon + `CosmicTextMeasurer`; shaping kompleks/RTL mengikuti
+cosmic-text, sedangkan segmentasi grapheme kursor core belum
+diputuskan.) Semuanya direncanakan di atas fondasi ini tanpa mengubah
 kontrak `Input`/`Response`/`DrawData` secara fundamental.
 
 ## Prinsip yang dijaga

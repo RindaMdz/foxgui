@@ -16,7 +16,8 @@ foxgui.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 # Renderer teks di atas wgpu (cosmic-text + font sistem).
-# Tahap 3 akan mengganti pengukuran layout core dengan metrik aslinya.
+# Renderer teks + pengukuran layout (CosmicTextMeasurer) berbagi
+# satu FontSystem cosmic-text yang sama (Tahap 3).
 glyphon.workspace = true
 # block_on untuk inisialisasi async wgpu (adapter/device) di event loop winit.
 pollster.workspace = true

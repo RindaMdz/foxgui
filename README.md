@@ -123,7 +123,7 @@ foxgui/
     │   ├── examples/       # contoh headless (hello_world, demo, ...)
     │   └── tests/          # integration test simulasi frame
     └── foxgui-backend-wgpu/
-        ├── src/            # app (runner), platform (winit), renderer (wgpu)
+        ├── src/            # app, platform, renderer, text (measurer asli)
         └── examples/
             └── demo_window.rs  # window sungguhan, widget interaktif
 ```
@@ -154,18 +154,21 @@ cargo test --workspace
 ## Keterbatasan MVP & langkah berikutnya
 
 - **Backend masih prototipe.** Satu window, redraw berkelanjutan
-  dibatasi vsync, tanpa MSAA. Teks digambar glyphon (font sistem),
-  tetapi pengukuran layout masih aproksimasi core (lihat butir
-  berikutnya), jadi teks dapat sedikit tidak pas di kotak widget.
-- **Pengukuran teks bawaan adalah aproksimasi** deterministik berbasis
-  ukuran font, placeholder sampai backend memasang metrik font
-  sebenarnya lewat trait `TextMeasurer`
-  (`gui.set_text_measurer(...)`); seluruh widget sudah memakainya.
+  dibatasi vsync, tanpa MSAA.
+- **Teks memakai metrik font asli (Tahap 3).** Backend wgpu
+  menggambar teks dengan glyphon/cosmic-text (font sistem, atlas
+  internal glyphon) dan runner otomatis memasang
+  `CosmicTextMeasurer` yang berbagi satu `FontSystem` yang sama
+  dengan renderer, jadi lebar yang diukur layout sama dengan lebar
+  yang digambar; hasil ukur di-cache per teks+ukuran. Keluarga font
+  dapat dipilih lewat `AppConfig::font_family`. Bila mesin tidak
+  punya font sistem, pengukuran jatuh ke aproksimasi deterministik
+  core (`ApproxTextMeasurer`, tetap bawaan core tanpa backend) dan
+  teks mungkin tidak tergambar — tidak ada font yang dibundel.
 - **Kontrak backend sudah dikunci** (koordinat/DPI, warna sRGB,
-  semantik draw command, guard lifecycle) di
-  [`docs/backend-contract.md`](docs/backend-contract.md) dan kini
-  diimplementasikan backend wgpu + winit. Langkah berikutnya:
-  font atlas/metrik teks asli lewat `TextMeasurer`.
+  semantik draw command, guard lifecycle, pengukuran teks) di
+  [`docs/backend-contract.md`](docs/backend-contract.md) dan
+  diimplementasikan backend wgpu + winit.
 - Input teks satu baris tanpa seleksi, clipboard, atau IME.
 - Belum ada: collapse/close window, resize window, menu, tabel, docking,
   multi-line text, dan aksesibilitas.

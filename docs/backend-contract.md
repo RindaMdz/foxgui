@@ -126,7 +126,10 @@ menggambar apa pun.
   belum menentukannya. Teks adalah satu baris: core tidak melakukan
   wrapping. Shaping, RTL, dan glyph yang hilang adalah tanggung jawab
   backend; teks apa pun (termasuk karakter kontrol/newline) tidak boleh
-  membuat backend panic.
+  membuat backend panic. Backend resmi memakai shaping lanjutan
+  cosmic-text untuk ukur dan gambar; perilaku grapheme/segmentasi
+  kursor core belum diputuskan (lihat review arsitektur S3) dan
+  kursor `text_input` masih bergerak per karakter Unicode scalar.
 
 ### `PushClip { rect }` / `PopClip`
 
@@ -160,6 +163,21 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
   `gui.set_text_measurer(measurer)` (atau `set_text_measurer_boxed`
   untuk trait object). Sejak itu semua widget memakai metrik itu;
   `gui.clear_text_measurer()` kembali ke aproksimasi.
+- Backend resmi wgpu melakukannya otomatis di runner-nya
+  (Tahap 3): `CosmicTextMeasurer` berbagi satu `FontSystem`
+  cosmic-text yang sama dengan renderer glyphon (atlas glyph
+  internal glyphon, font sistem, tanpa font bundel) dan membentuk
+  buffer shaping lewat helper yang sama, sehingga lebar advance
+  hasil ukur sama dengan lebar yang digambar untuk string dan
+  ukuran yang sama. Tinggi kotak barisnya
+  `font_size * 1.2` (`LINE_HEIGHT_SCALE`), sama dengan line height
+  yang diberikan ke glyphon; baseline berada di dalam kotak itu.
+  Hasil ukur di-cache per (teks, `font_size`) dengan batas 512
+  entri. Bila tidak ada font sistem, measurer itu jatuh ke
+  aproksimasi core untuk lebarnya (tinggi kotak baris tetap
+  `font_size * 1.2`) dan tidak panic. Keluarga font adalah
+  preferensi (`AppConfig::font_family`); keluarga yang tidak
+  terpasang jatuh ke fallback font cosmic-text.
 - Measurer disimpan sebagai trait object (`Box<dyn TextMeasurer + Send>`)
   agar tipe font backend tidak merembet menjadi parameter generik
   `FoxGui`. Closure `Fn(&str, f32) -> Vec2` juga memenuhi trait.

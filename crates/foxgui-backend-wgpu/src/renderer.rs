@@ -18,6 +18,7 @@
 //! konversi sRGB yang sama seperti jalur bentuk.
 
 use crate::tessellate::{build_segments, Segment, TextItem, Vertex};
+use crate::text::{shape_buffer, CosmicTextMeasurer, FontConfig, SharedFontSystem};
 use foxgui::{Color, DrawData};
 
 const SHADER: &str = r#"
@@ -67,7 +68,8 @@ pub struct WgpuRenderer {
     pipeline: wgpu::RenderPipeline,
     viewport_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
-    font_system: glyphon::FontSystem,
+    fonts: SharedFontSystem,
+    font_config: FontConfig,
     swash_cache: glyphon::SwashCache,
     viewport: glyphon::Viewport,
     atlas: glyphon::TextAtlas,
@@ -81,6 +83,30 @@ impl WgpuRenderer {
     /// `Bgra8UnormSrgb`) agar blending terjadi di ruang linear;
     /// format non-sRGB juga didukung dengan blending ruang sRGB.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self::with_text(
+            device,
+            queue,
+            format,
+            SharedFontSystem::new(),
+            FontConfig::default(),
+        )
+    }
+
+    /// Membuat renderer dengan sistem font bersama dan pilihan
+    /// font tertentu.
+    ///
+    /// Berikan [`SharedFontSystem`] yang sama kepada
+    /// [`CosmicTextMeasurer`] yang dipasang ke core (atau ambil
+    /// measurer-nya dari [`WgpuRenderer::text_measurer`]) agar
+    /// pengukuran layout dan penggambaran glyph memakai font dan
+    /// shaping yang sama persis.
+    pub fn with_text(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        fonts: SharedFontSystem,
+        font_config: FontConfig,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("foxgui shapes"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -175,7 +201,6 @@ impl WgpuRenderer {
             cache: None,
         });
 
-        let font_system = glyphon::FontSystem::new();
         let swash_cache = glyphon::SwashCache::new();
         let cache = glyphon::Cache::new(device);
         let viewport = glyphon::Viewport::new(device, &cache);
@@ -188,7 +213,8 @@ impl WgpuRenderer {
             pipeline,
             viewport_buffer,
             bind_group,
-            font_system,
+            fonts,
+            font_config,
             swash_cache,
             viewport,
             atlas,
@@ -199,6 +225,22 @@ impl WgpuRenderer {
     /// Format target renderer ini.
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
+    }
+
+    /// Measurer teks yang berbagi sistem font dan pilihan font
+    /// renderer ini. Pasang ke core dengan
+    /// `gui.set_text_measurer(renderer.text_measurer())` sebelum
+    /// frame pertama agar layout memakai metrik yang sama dengan
+    /// yang digambar. Runner [`crate::app`] melakukannya otomatis.
+    pub fn text_measurer(&self) -> CosmicTextMeasurer {
+        self.fonts.measurer(self.font_config.clone())
+    }
+
+    /// Apakah ada font sistem yang dapat dipakai renderer dan
+    /// measurer-nya. `false` berarti pengukuran jatuh ke
+    /// aproksimasi core dan teks mungkin tidak tergambar.
+    pub fn has_system_fonts(&self) -> bool {
+        self.fonts.has_fonts()
     }
 
     /// Menggambar satu frame `draw_data` ke `view` berukuran fisik
@@ -279,25 +321,21 @@ impl WgpuRenderer {
         scissor: Option<(u32, u32, u32, u32)>,
         items: &[TextItem],
     ) {
-        // Buffer cosmic-text per item: metrik em = font_size fisik,
-        // tinggi baris = font_size fisik (kotak baris core secara
-        // bawaan setinggi font_size; lihat kontrak butir 4/6).
-        // Lebar tak dibatasi: core tidak melakukan wrapping.
+        // Buffer cosmic-text per item lewat helper shaping yang
+        // sama dengan measurer (crate::text::shape_buffer): metrik
+        // em = font_size fisik, tinggi baris = font_size fisik *
+        // LINE_HEIGHT_SCALE, lebar tak dibatasi (core tidak
+        // melakukan wrapping). Satu lock FontSystem untuk shaping
+        // + prepare segmen ini.
+        let mut font_system = self.fonts.lock();
         let mut buffers: Vec<glyphon::Buffer> = Vec::with_capacity(items.len());
         for item in items {
-            let mut buffer = glyphon::Buffer::new(
-                &mut self.font_system,
-                glyphon::Metrics::new(item.font_size_px, item.font_size_px),
-            );
-            buffer.set_size(None, Some(item.font_size_px));
-            buffer.set_text(
+            buffers.push(shape_buffer(
+                &mut font_system,
                 &item.text,
-                &glyphon::Attrs::new().family(glyphon::Family::SansSerif),
-                glyphon::Shaping::Advanced,
-                None,
-            );
-            buffer.shape_until_scroll(&mut self.font_system, false);
-            buffers.push(buffer);
+                item.font_size_px,
+                &self.font_config,
+            ));
         }
         let areas: Vec<glyphon::TextArea<'_>> = items
             .iter()
@@ -327,7 +365,7 @@ impl WgpuRenderer {
             .prepare(
                 device,
                 queue,
-                &mut self.font_system,
+                &mut font_system,
                 &mut self.atlas,
                 &self.viewport,
                 areas,

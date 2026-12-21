@@ -8,14 +8,27 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Ditambahkan
 
+- **Metrik teks asli + font atlas glyphon** (Tahap 3):
+  `CosmicTextMeasurer` di backend wgpu berbagi satu `FontSystem`
+  cosmic-text yang sama dengan renderer glyphon dan membentuk
+  buffer shaping lewat helper yang sama, jadi lebar yang diukur
+  layout core sama dengan lebar yang digambar; tinggi kotak baris
+  `font_size * 1.2` di kedua sisi, hasil ukur di-cache per
+  teks+ukuran (batas 512 entri). Runner memasangnya otomatis
+  sebelum frame pertama; keluarga font dipilih lewat
+  `AppConfig::font_family` (preferensi, fallback font cosmic-text
+  bila tidak terpasang). Tanpa font sistem, pengukuran jatuh ke
+  aproksimasi core dan tidak panic; tidak ada font bundel.
+  `SharedFontSystem`, `FontConfig`, dan `LINE_HEIGHT_SCALE`
+  diekspor backend; `WgpuRenderer::with_text`/`text_measurer`
+  untuk pemakaian di luar runner.
 - **Backend wgpu + winit** (`crates/foxgui-backend-wgpu`, Tahap 2):
   runner window + frame loop, penerjemahan event winit menjadi
   `Input` (koordinat fisik dibagi skala DPI, scroll, keyboard, teks),
   dan renderer wgpu untuk `DrawData` sesuai
   `docs/backend-contract.md` — rect membulat + border dalam, circle,
   line butt-cap, clip scissor efektif, painter's order persis, warna
-  linear untuk target sRGB. Teks digambar glyphon (font sistem);
-  pengukuran layout masih aproksimasi core sampai Tahap 3.
+  linear untuk target sRGB. Teks digambar glyphon (font sistem).
   Demo interaktif: `cargo run -p foxgui-backend-wgpu --example demo_window`.
 - **Migrasi Cargo workspace**: core pindah utuh ke `crates/foxgui`
   (API tidak berubah, tetap nol dependensi), versi dependensi bersama
@@ -41,6 +54,11 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Diubah
 
+- `AppConfig` mendapat field `font_family: Option<String>` (bawaan
+  `None` = sans-serif sistem); konstruksi dengan `..Default::default()`
+  tidak berubah. Pemusatan vertikal teks `text_input` dan judul
+  window kini memakai tinggi kotak baris hasil pengukuran, bukan
+  `font_size`, agar konsisten dengan measurer font asli.
 - `DrawCommand`, `Key`, dan `MouseButton` kini `#[non_exhaustive]`:
   kode yang `match` enum ini wajib lengan wildcard `_` (backend
   mengabaikan varian yang belum dikenalnya).
@@ -83,8 +101,8 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Direncanakan
 
-- Backend rendering wgpu dan integrasi platform winit.
-- Font atlas dan pengukuran teks dari metrik font sebenarnya.
+- Seleksi teks/clipboard/IME, collapse & resize window, dan
+  invalidasi redraw on-demand.
 
 ## [0.1.0] - 2026-12-21
 

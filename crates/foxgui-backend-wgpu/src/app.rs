@@ -10,6 +10,12 @@
 //! GUI ditanam di aplikasi yang lebih besar (mis. viewport game);
 //! di sini tidak ada aplikasi di belakang GUI yang perlu dilindungi.
 //!
+//! Sebelum frame pertama, runner memasang
+//! [`CosmicTextMeasurer`](crate::text::CosmicTextMeasurer) yang
+//! berbagi sistem font dengan renderer ke `FoxGui`, jadi layout
+//! widget memakai metrik font asli yang sama dengan yang digambar
+//! (fallback ke aproksimasi core bila tidak ada font sistem).
+//!
 //! Loop-nya **redraw berkelanjutan** yang dibatasi vsync
 //! (`PresentMode::Fifo`): sederhana dan benar untuk GUI interaktif
 //! (kursor teks berkedip, drag, hover selalu mutakhir tanpa perlu
@@ -19,6 +25,7 @@
 
 use crate::platform::InputAccumulator;
 use crate::renderer::WgpuRenderer;
+use crate::text::{FontConfig, SharedFontSystem};
 use foxgui::{Color, FoxGui};
 use std::sync::Arc;
 use std::time::Instant;
@@ -37,6 +44,13 @@ pub struct AppConfig {
     pub size: (f64, f64),
     /// Warna latar di belakang UI (sRGB, alpha lurus).
     pub clear_color: Color,
+    /// Nama keluarga font yang diutamakan untuk teks, mis.
+    /// `Some("DejaVu Sans".to_string())`. `None` (bawaan) memakai
+    /// keluarga generik sans-serif sistem. Keluarga yang tidak
+    /// terpasang jatuh ke fallback font cosmic-text, bukan error.
+    /// Pengukuran layout dan penggambaran memakai pilihan yang
+    /// sama, jadi keduanya selalu sepakat.
+    pub font_family: Option<String>,
     /// Berhenti otomatis setelah sekian frame tergambar.
     /// `None` = jalan sampai window ditutup. Berguna untuk smoke
     /// test headless.
@@ -49,6 +63,7 @@ impl Default for AppConfig {
             title: "FoxGui".to_string(),
             size: (900.0, 640.0),
             clear_color: Color::rgb(24, 26, 32),
+            font_family: None,
             max_frames: None,
         }
     }
@@ -110,7 +125,14 @@ impl ApplicationHandler for App {
                 .create_window(attributes)
                 .expect("membuat window winit"),
         );
-        self.state = Some(pollster::block_on(WindowState::new(window, event_loop)));
+        let font_config = FontConfig {
+            family: self.config.font_family.clone(),
+        };
+        self.state = Some(pollster::block_on(WindowState::new(
+            window,
+            event_loop,
+            font_config,
+        )));
     }
 
     fn window_event(
@@ -155,7 +177,11 @@ impl ApplicationHandler for App {
 }
 
 impl WindowState {
-    async fn new(window: Arc<Window>, event_loop: &ActiveEventLoop) -> Self {
+    async fn new(
+        window: Arc<Window>,
+        event_loop: &ActiveEventLoop,
+        font_config: FontConfig,
+    ) -> Self {
         let physical = window.inner_size();
         let scale = window.scale_factor() as f32;
 
@@ -206,7 +232,19 @@ impl WindowState {
         };
         surface.configure(&device, &surface_config);
 
-        let renderer = WgpuRenderer::new(&device, &queue, format);
+        // Satu FontSystem bersama untuk renderer dan measurer:
+        // layout core mengukur dengan font/shaping yang sama dengan
+        // yang menggambar glyph (Tahap 3). Bila tidak ada font
+        // sistem, measurer jatuh ke aproksimasi core (tidak panic).
+        let renderer = WgpuRenderer::with_text(
+            &device,
+            &queue,
+            format,
+            SharedFontSystem::new(),
+            font_config,
+        );
+        let mut gui = FoxGui::new();
+        gui.set_text_measurer(renderer.text_measurer());
         let mut input = InputAccumulator::new();
         input.set_window_geometry(physical.width, physical.height, scale);
 
@@ -217,7 +255,7 @@ impl WindowState {
             surface,
             surface_config,
             renderer,
-            gui: FoxGui::new(),
+            gui,
             input,
             last_frame: Instant::now(),
             frames_drawn: 0,

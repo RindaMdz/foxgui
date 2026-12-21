@@ -248,7 +248,7 @@ impl FoxGui {
             self.draw(DrawCommand::Text {
                 pos: Vec2::new(
                     pos.x + self.style().window_padding.x,
-                    pos.y + (title_height - self.style().font_size) * 0.5,
+                    pos.y + (title_height - self.measure_text(display).y) * 0.5,
                 ),
                 text: display.to_string(),
                 color: colors.text,

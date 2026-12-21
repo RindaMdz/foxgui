@@ -32,14 +32,19 @@
 //!   teks glyphon), painter's order dan clip persis kontrak.
 //! - [`tessellate`] — geometri murni tanpa GPU: `DrawData` menjadi
 //!   segmen segitiga/teks; dapat diuji unit tanpa display.
+//! - [`text`] — pengukuran teks asli (Tahap 3):
+//!   [`CosmicTextMeasurer`] berbagi satu `FontSystem` cosmic-text
+//!   dengan renderer glyphon, jadi lebar yang diukur layout core
+//!   sama dengan lebar yang digambar. Runner memasangnya otomatis;
+//!   keluarga font dapat dipilih lewat
+//!   [`AppConfig::font_family`].
 //!
-//! ## Keterbatasan prototipe (Tahap 2)
+//! ## Keterbatasan prototipe
 //!
-//! - Teks digambar glyphon dengan font sistem, tetapi pengukuran
-//!   layout core masih aproksimasi bawaan (`ApproxTextMeasurer`)
-//!   sampai Tahap 3 memasang metrik asli lewat `TextMeasurer`.
-//!   Akibatnya teks dapat sedikit lebih lebar/sempit dari kotak
-//!   widget yang dialokasikan layout.
+//! - Teks memakai font sistem lewat glyphon/cosmic-text (atlas
+//!   internal glyphon); tidak ada font yang dibundel. Bila mesin
+//!   tidak punya font sistem, pengukuran jatuh ke aproksimasi core
+//!   dan teks mungkin tidak tergambar.
 //! - Redraw berkelanjutan dibatasi vsync; belum ada invalidasi
 //!   on-demand.
 //! - Satu window, tanpa MSAA.
@@ -51,7 +56,9 @@ pub mod app;
 pub mod platform;
 pub mod renderer;
 pub mod tessellate;
+pub mod text;
 
 pub use app::{run, AppConfig};
 pub use platform::InputAccumulator;
 pub use renderer::WgpuRenderer;
+pub use text::{CosmicTextMeasurer, FontConfig, SharedFontSystem, LINE_HEIGHT_SCALE};

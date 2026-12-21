@@ -86,9 +86,14 @@ impl FoxGui {
         let cursor_width = self.measure_text(&text[..cursor]).x;
         let visible_width = (field.width() - padding_x * 2.0).max(1.0);
         let scroll_x = (cursor_width - visible_width).max(0.0);
+        // Pusatkan kotak baris hasil pengukuran (tingginya dapat
+        // melebihi font_size pada measurer font asli), bukan
+        // font_size itu sendiri, agar teks dan kursor sepakat
+        // dengan kotak yang digambar backend.
+        let line_height = self.measure_text("").y;
         let text_pos = Vec2::new(
             field.min.x + padding_x - scroll_x,
-            field.min.y + (field.height() - self.style().font_size) * 0.5,
+            field.min.y + (field.height() - line_height) * 0.5,
         );
 
         self.push_clip(field.shrink(1.0));
