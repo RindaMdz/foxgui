@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Planned
+
+- Clipboard and IME support for `text_input`; on-demand
+  redraw invalidation in the backend runner.
+
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - **`try_run` with structured backend errors**: the wgpu/winit
@@ -13,6 +20,132 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `BackendError` (event loop, window, surface, adapter, device,
   unsupported surface, device lost, validation) instead of
   panicking. `run` remains as a panicking wrapper.
+
+- **Text selection in `text_input`**: Shift+arrows and
+  Shift+Home/End extend the selection by grapheme cluster,
+  Ctrl/Cmd+A selects all, dragging in the field selects,
+  double-click selects a word, Shift+click extends, and a plain
+  click clears the selection. Typing, Backspace, and Delete
+  replace/remove the selection as a whole; plain arrows collapse
+  it to the correct end. The highlight is drawn behind the text
+  in the new `Colors::selection` color, and
+  `Response::has_selection` reports it. New input plumbing:
+  `Input::modifiers` (`Modifiers`: shift/ctrl/alt/super, filled by
+  the winit backend from `ModifiersChanged`) and `Key::A`.
+  Clipboard and IME are still to come.
+
+- **Grapheme-cluster text cursor**: `text_input`
+  arrows, Backspace, and Delete move/remove whole grapheme
+  clusters (combining accents, ZWJ emoji, flags, skin tones,
+  keycaps, CRLF), and mouse clicks place the cursor on the nearest
+  cluster boundary. Segmentation is a small home-grown practical
+  subset of UAX #29 in the core (`grapheme.rs`) — no new
+  dependency, so the core stays dependency-free; complex-script
+  rules are approximated.
+- **Bilingual documentation**: `README.md` is now
+  English with `README.id.md` as the Indonesian companion (linked
+  at the top of both); code doc comments in both crates are in
+  English; `CHANGELOG.md` and `CONTRIBUTING.md` are in English as
+  public documents; internal `docs/*.md` stay in Indonesian.
+
+- **Closure window style is primary**:
+  `gui.window("...").show(|gui| { ... })` is the style taught first
+  in the README and the main doctest; `begin()`/`window_end()`
+  remain fully supported as a documented alternative.
+
+- **Window widgets & polish**: windows can be collapsed
+  (chevron on the right of the title bar or double-clicking the title
+  bar; collapsed content is not drawn and not interactive, and
+  `begin()` still returns `true`), resized from the right/bottom
+  edges and the bottom-right corner with a persistent size and a
+  `MIN_WINDOW_SIZE` minimum bound, and have a vertical scrollbar
+  (proportional thumb that can be dragged, clicking the track jumps
+  by a page) shown only when the content exceeds the viewport.
+  Mouse-wheel scrolling is now clamped to the measured content
+  bounds. New APIs: `WindowBuilder::initial_position`/`initial_size`
+  (initial values that are then owned by the user),
+  `WindowBuilder::collapsed`/`default_collapsed`,
+  `FoxGui::is_window_collapsed`/`set_window_collapsed`,
+  `FoxGui::with_id`/`with_id_index`, and `DrawData::mouse_cursor`
+  (`MouseCursor`: the core requests a cursor shape — resize/I-beam —
+  and the backend applies it; the winit runner already does).
+
+- **Real text metrics + glyphon font atlas**:
+  `CosmicTextMeasurer` in the wgpu backend shares the same
+  cosmic-text `FontSystem` as the glyphon renderer and builds
+  shaping buffers through the same helper, so the width measured by
+  the core layout matches the width that is drawn; line box height
+  is `font_size * 1.2` on both sides, and measurement results are
+  cached per text+size (512-entry limit). The runner installs it
+  automatically before the first frame; the font family is chosen
+  via `AppConfig::font_family` (a preference, with cosmic-text font
+  fallback if it is not installed). Without system fonts,
+  measurement falls back to the core approximation and does not
+  panic; there are no bundled fonts. `SharedFontSystem`,
+  `FontConfig`, and `LINE_HEIGHT_SCALE` are exported by the backend;
+  `WgpuRenderer::with_text`/`text_measurer` are for use outside the
+  runner.
+- **wgpu + winit backend** (`crates/foxgui-backend-wgpu`):
+  window runner + frame loop, translation of winit events into
+  `Input` (physical coordinates divided by the DPI scale, scroll,
+  keyboard, text), and a wgpu renderer for `DrawData` following
+  `docs/backend-contract.md` — rounded rects + inner borders,
+  circles, butt-cap lines, effective scissor clipping, exact
+  painter's order, linear colors for sRGB targets. Text is drawn
+  with glyphon (system fonts). Interactive demo:
+  `cargo run -p foxgui-backend-wgpu --example demo_window`.
+- **Cargo workspace migration**: the core moved intact to
+  `crates/foxgui` (API unchanged, still zero dependencies), with
+  shared dependency versions in `workspace.dependencies` (wgpu 30 —
+  chosen because glyphon 0.12 depends on it — winit 0.30,
+  glyphon 0.12).
+
+- **Written backend contract** in `docs/backend-contract.md`
+ : logical
+  pixel coordinates with a top-left origin, the division of DPI
+  responsibilities, the sRGB color space with straight alpha,
+  border/rounding/line/text/clip semantics, draw order, and API
+  evolution rules.
+- `Input::pixels_per_point` (default `1.0`, sanitized by the core)
+  and `DrawData::pixels_per_point`: the backend converts physical
+  events to logical ones, the core does not multiply any geometry,
+  and the renderer multiplies logical geometry into physical
+  geometry exactly once.
+- `TextMeasurer` trait + `ApproxTextMeasurer` (`text` module): a
+  font backend installs real metrics via
+  `FoxGui::set_text_measurer` (closures are also accepted) and all
+  widgets use it; the built-in approximation remains the default.
+  `FoxGui::measure_text_at` for measuring at a specific size.
+- `Color::to_linear_f32_array` for linear pipelines; the `Color`
+  documentation now states sRGB + straight alpha explicitly.
+
+- `Rect::intersection` for the intersection of two rects (the basis
+  for nested clipping).
+
+### Changed
+
+- `AppConfig` gained a `font_family: Option<String>` field (default
+  `None` = system sans-serif); construction with
+  `..Default::default()` is unchanged. Vertical centering of
+  `text_input` text and window titles now uses the measured line
+  box height instead of `font_size`, for consistency with a real
+  font measurer.
+- `DrawCommand`, `Key`, and `MouseButton` are now
+  `#[non_exhaustive]`: code that `match`es these enums must include
+  a wildcard `_` arm (backends ignore variants they do not know
+  yet).
+- `Input`, `DrawData`, and `DrawSummary` are now
+  `#[non_exhaustive]`: `Input` is constructed from
+  `Input::default()`/`Input::new(...)` and then its fields are
+  modified, rather than via a struct literal. This allows new
+  fields to be added without a further breaking change.
+- **Lifecycle guards enforced in all builds**: widgets
+  outside a frame, double `begin_frame`, `end_frame` without
+  `begin_frame`, `window_end` without an open window, and
+  unbalanced `pop_id`/layout now panic with a clear message, not
+  just `debug_assert`. `WindowBuilder`, `Button`, and `Label` are
+  now `#[must_use]`, and the `begin() == false` contract is defined
+  (nothing is pushed, `window_end` must not be called).
 
 ### Fixed
 
@@ -81,133 +214,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   becomes suppressed. State that stops being built entirely is
   still collected after the retention period.
 
-### Added
-
-- **Text selection in `text_input`**: Shift+arrows and
-  Shift+Home/End extend the selection by grapheme cluster,
-  Ctrl/Cmd+A selects all, dragging in the field selects,
-  double-click selects a word, Shift+click extends, and a plain
-  click clears the selection. Typing, Backspace, and Delete
-  replace/remove the selection as a whole; plain arrows collapse
-  it to the correct end. The highlight is drawn behind the text
-  in the new `Colors::selection` color, and
-  `Response::has_selection` reports it. New input plumbing:
-  `Input::modifiers` (`Modifiers`: shift/ctrl/alt/super, filled by
-  the winit backend from `ModifiersChanged`) and `Key::A`.
-  Clipboard and IME are still to come.
-
-- **Grapheme-cluster text cursor** (decision S3): `text_input`
-  arrows, Backspace, and Delete move/remove whole grapheme
-  clusters (combining accents, ZWJ emoji, flags, skin tones,
-  keycaps, CRLF), and mouse clicks place the cursor on the nearest
-  cluster boundary. Segmentation is a small home-grown practical
-  subset of UAX #29 in the core (`grapheme.rs`) — no new
-  dependency, so the core stays dependency-free; complex-script
-  rules are approximated.
-- **Bilingual documentation** (decision D8): `README.md` is now
-  English with `README.id.md` as the Indonesian companion (linked
-  at the top of both); code doc comments in both crates are in
-  English; `CHANGELOG.md` and `CONTRIBUTING.md` are in English as
-  public documents; internal `docs/*.md` stay in Indonesian.
-
-- **Closure window style is primary** (decision D2):
-  `gui.window("...").show(|gui| { ... })` is the style taught first
-  in the README and the main doctest; `begin()`/`window_end()`
-  remain fully supported as a documented alternative.
-
-- **Window widgets & polish** (Stage 4): windows can be collapsed
-  (chevron on the right of the title bar or double-clicking the title
-  bar; collapsed content is not drawn and not interactive, and
-  `begin()` still returns `true`), resized from the right/bottom
-  edges and the bottom-right corner with a persistent size and a
-  `MIN_WINDOW_SIZE` minimum bound, and have a vertical scrollbar
-  (proportional thumb that can be dragged, clicking the track jumps
-  by a page) shown only when the content exceeds the viewport.
-  Mouse-wheel scrolling is now clamped to the measured content
-  bounds. New APIs: `WindowBuilder::initial_position`/`initial_size`
-  (initial values that are then owned by the user),
-  `WindowBuilder::collapsed`/`default_collapsed`,
-  `FoxGui::is_window_collapsed`/`set_window_collapsed`,
-  `FoxGui::with_id`/`with_id_index`, and `DrawData::mouse_cursor`
-  (`MouseCursor`: the core requests a cursor shape — resize/I-beam —
-  and the backend applies it; the winit runner already does).
-
-- **Real text metrics + glyphon font atlas** (Stage 3):
-  `CosmicTextMeasurer` in the wgpu backend shares the same
-  cosmic-text `FontSystem` as the glyphon renderer and builds
-  shaping buffers through the same helper, so the width measured by
-  the core layout matches the width that is drawn; line box height
-  is `font_size * 1.2` on both sides, and measurement results are
-  cached per text+size (512-entry limit). The runner installs it
-  automatically before the first frame; the font family is chosen
-  via `AppConfig::font_family` (a preference, with cosmic-text font
-  fallback if it is not installed). Without system fonts,
-  measurement falls back to the core approximation and does not
-  panic; there are no bundled fonts. `SharedFontSystem`,
-  `FontConfig`, and `LINE_HEIGHT_SCALE` are exported by the backend;
-  `WgpuRenderer::with_text`/`text_measurer` are for use outside the
-  runner.
-- **wgpu + winit backend** (`crates/foxgui-backend-wgpu`, Stage 2):
-  window runner + frame loop, translation of winit events into
-  `Input` (physical coordinates divided by the DPI scale, scroll,
-  keyboard, text), and a wgpu renderer for `DrawData` following
-  `docs/backend-contract.md` — rounded rects + inner borders,
-  circles, butt-cap lines, effective scissor clipping, exact
-  painter's order, linear colors for sRGB targets. Text is drawn
-  with glyphon (system fonts). Interactive demo:
-  `cargo run -p foxgui-backend-wgpu --example demo_window`.
-- **Cargo workspace migration**: the core moved intact to
-  `crates/foxgui` (API unchanged, still zero dependencies), with
-  shared dependency versions in `workspace.dependencies` (wgpu 30 —
-  chosen because glyphon 0.12 depends on it — winit 0.30,
-  glyphon 0.12).
-
-- **Written backend contract** in `docs/backend-contract.md`
-  (Stage 1, following up S7/D5 of the architecture review): logical
-  pixel coordinates with a top-left origin, the division of DPI
-  responsibilities, the sRGB color space with straight alpha,
-  border/rounding/line/text/clip semantics, draw order, and API
-  evolution rules.
-- `Input::pixels_per_point` (default `1.0`, sanitized by the core)
-  and `DrawData::pixels_per_point`: the backend converts physical
-  events to logical ones, the core does not multiply any geometry,
-  and the renderer multiplies logical geometry into physical
-  geometry exactly once.
-- `TextMeasurer` trait + `ApproxTextMeasurer` (`text` module): a
-  font backend installs real metrics via
-  `FoxGui::set_text_measurer` (closures are also accepted) and all
-  widgets use it; the built-in approximation remains the default.
-  `FoxGui::measure_text_at` for measuring at a specific size.
-- `Color::to_linear_f32_array` for linear pipelines; the `Color`
-  documentation now states sRGB + straight alpha explicitly.
-
-### Changed
-
-- `AppConfig` gained a `font_family: Option<String>` field (default
-  `None` = system sans-serif); construction with
-  `..Default::default()` is unchanged. Vertical centering of
-  `text_input` text and window titles now uses the measured line
-  box height instead of `font_size`, for consistency with a real
-  font measurer.
-- `DrawCommand`, `Key`, and `MouseButton` are now
-  `#[non_exhaustive]`: code that `match`es these enums must include
-  a wildcard `_` arm (backends ignore variants they do not know
-  yet).
-- `Input`, `DrawData`, and `DrawSummary` are now
-  `#[non_exhaustive]`: `Input` is constructed from
-  `Input::default()`/`Input::new(...)` and then its fields are
-  modified, rather than via a struct literal. This allows new
-  fields to be added without a further breaking change.
-- **Lifecycle guards enforced in all builds** (S1/D1): widgets
-  outside a frame, double `begin_frame`, `end_frame` without
-  `begin_frame`, `window_end` without an open window, and
-  unbalanced `pop_id`/layout now panic with a clear message, not
-  just `debug_assert`. `WindowBuilder`, `Button`, and `Label` are
-  now `#[must_use]`, and the `begin() == false` contract is defined
-  (nothing is pushed, `window_end` must not be called).
-
-### Fixed
-
 - Four critical correctness issues, each with a regression test in
   `tests/critical_regressions.rs`:
   - **K1** — `active`/`focused` state no longer gets stuck when a
@@ -228,34 +234,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
     documented); `slider_int` uses integer/`f64` arithmetic so
     values above 2^24 do not change silently without interaction.
 
-### Added (critical fixes)
-
-- `Rect::intersection` for the intersection of two rects (the basis
-  for nested clipping).
-
-### Fixed (Stage 4)
-
-- **S6** — Slider/text label areas: clicking a slider label no
+- Slider/text label areas: clicking a slider label no
   longer jumps the value to the maximum (the label only gives
   focus; the value changes only if the drag starts on the track),
   clicking a `text_input` label gives focus without changing the
   text/cursor, and hover is consistent across the whole widget rect
   including the label. Clicking a checkbox label still toggles it.
-- **S4 (partial)** — Windows opened in sequence now cascade (from
+- Windows opened in sequence now cascade (from
   already-known windows, not ones currently open), and title-bar
   dragging is clamped so the title bar always remains reachable
   within the draw area.
-- **S5 (partial)** — Numeric style values are sanitized in
+- Numeric style values are sanitized in
   `begin_frame` (negative/NaN fonts no longer produce negative
   geometry), vertical columns inside a horizontal row consume their
   content width, empty horizontal rows add no spacing, and
   `set_cursor_pos` synchronizes the layout start point.
-- **S2 (documentation)** — The limitation that custom widgets can
+- The limitation that custom widgets can
   only compose built-in widgets is now stated explicitly.
-
-### Planned
-
-- Text selection/clipboard/IME and on-demand redraw invalidation.
 
 ## [0.1.0] - 2026-12-21
 

@@ -6,7 +6,10 @@ Library GUI *immediate-mode* yang bersih, modular, dan ramah manusia untuk
 Rust — terinspirasi oleh konsep immediate-mode GUI secara umum, dengan
 desain API orisinal FoxGui.
 
-> **Status: MVP + prototipe backend (v0.1.0).** Core GUI berfungsi
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![MSRV](https://img.shields.io/badge/MSRV-core%201.70%20%7C%20backend%201.87-orange.svg)
+
+> **Status: MVP + prototipe backend (v0.2.0).** Core GUI berfungsi
 > penuh dan teruji, dan backend resmi pertama
 > (`foxgui-backend-wgpu`, wgpu + winit) sudah dapat membuka window
 > sungguhan dengan widget interaktif. Core tetap terpisah total dari

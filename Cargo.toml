@@ -5,7 +5,7 @@ members = ["crates/foxgui", "crates/foxgui-backend-wgpu"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/RindaMdz/foxgui"
@@ -17,7 +17,7 @@ repository = "https://github.com/RindaMdz/foxgui"
 # tidak kompatibel. winit 0.30 adalah rilis stabil terakhir yang
 # berpasangan dengan ekosistem wgpu 30/glyphon 0.12.
 [workspace.dependencies]
-foxgui = { path = "crates/foxgui" }
+foxgui = { path = "crates/foxgui", version = "0.2.0" }
 wgpu = "30.0"
 winit = "0.30"
 glyphon = "0.12"

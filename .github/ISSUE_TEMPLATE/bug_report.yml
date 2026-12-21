@@ -22,4 +22,4 @@ body:
     id: version
     attributes:
       label: Versi FoxGui & Rust
-      placeholder: "foxgui 0.1.0, rustc 1.xx"
+      placeholder: "foxgui 0.2.0, rustc 1.xx"

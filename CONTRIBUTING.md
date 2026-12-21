@@ -7,7 +7,8 @@ greatly appreciated.
 ## Getting started
 
 1. Fork the repository and create a branch from `main`.
-2. Make sure stable Rust is installed (MSRV 1.70).
+2. Make sure stable Rust is installed (MSRV: core 1.70,
+   backend 1.87).
 3. Run the tests before and after your changes:
 
    ```bash
@@ -66,3 +67,51 @@ Principles this project upholds:
 - Update `CHANGELOG.md` in the `Unreleased` section for
   user-visible changes.
 - All contributors follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## Release checklist (maintainers)
+
+Both crates share one version (`workspace.package.version` in the
+root `Cargo.toml`) and are released together.
+
+1. Move the `Unreleased` entries in `CHANGELOG.md` into a dated
+   section for the new version; start a fresh `Unreleased` section.
+2. Bump `workspace.package.version` and the `foxgui` version
+   requirement in `workspace.dependencies` to the same value, and
+   update the version mentioned in `README.md` / `README.id.md`.
+3. Verify everything is clean:
+
+   ```bash
+   cargo fmt --all -- --check
+   cargo clippy --workspace --all-targets --locked -- -D warnings
+   cargo test --workspace --locked
+   RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+   ```
+
+4. Verify the packages (file lists must include `LICENSE-MIT` and
+   no internal files):
+
+   ```bash
+   cargo package --list -p foxgui
+   cargo package --list -p foxgui-backend-wgpu
+   cargo package -p foxgui --locked
+   ```
+
+   The backend `.crate` file can only be produced once the core
+   crate of the same version exists on crates.io: `cargo package`
+   checks that every dependency resolves from the registry, so
+   before the first core publish it fails with "no matching
+   package named `foxgui` found" even with `--no-verify`. Until
+   then, `cargo package --list -p foxgui-backend-wgpu` is the
+   file-list/metadata check, and the publish order in step 6 is
+   what unblocks it.
+5. Commit, then tag `vX.Y.Z` and push the tag. The release
+   workflow checks that the tag matches the workspace version,
+   re-runs the verification, and creates the GitHub Release.
+6. Publish to crates.io in dependency order — core first, then
+   the backend (this needs the maintainer's crates.io token):
+
+   ```bash
+   cargo publish -p foxgui
+   # wait until the new foxgui version is visible on crates.io
+   cargo publish -p foxgui-backend-wgpu
+   ```
