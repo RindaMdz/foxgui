@@ -1,0 +1,22 @@
+name: Usulan fitur
+description: Usulkan widget, API, atau kemampuan baru
+title: "[fitur] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Masalah / kebutuhan
+      description: Apa yang ingin Anda capai yang saat ini sulit atau tidak bisa?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Usulan API / perilaku
+      description: Contoh pemakaian yang Anda bayangkan.
+      render: rust
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatif yang dipertimbangkan

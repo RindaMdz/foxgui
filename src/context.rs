@@ -1,0 +1,617 @@
+//! [`FoxGui`]: konteks utama yang menjalankan lifecycle frame.
+//!
+//! Satu instance `FoxGui` memegang seluruh state GUI (style, input frame
+//! aktif, ID stack, layout stack, state interaksi, dan draw list).
+//! Tidak ada global state, sehingga beberapa instance dapat hidup
+//! berdampingan, misalnya untuk test atau UI terpisah.
+
+use crate::draw::{DrawCommand, DrawData, DrawList};
+use crate::geometry::{Rect, Vec2};
+use crate::id::{split_label, Id};
+use crate::input::{Input, MouseButton};
+use crate::layout::{Direction, LayoutFrame};
+use crate::response::Response;
+use crate::state::GuiState;
+use crate::style::Style;
+
+/// Konteks utama FoxGui.
+///
+/// Pola pemakaian setiap frame:
+///
+/// 1. [`FoxGui::begin_frame`] dengan [`Input`] dari backend.
+/// 2. Panggil widget (`label`, `button`, `window`, ...). Widget langsung
+///    mengembalikan [`Response`]; aplikasi bereaksi saat itu juga.
+/// 3. [`FoxGui::end_frame`] menghasilkan [`DrawData`] untuk backend.
+#[derive(Debug)]
+pub struct FoxGui {
+    style: Style,
+    input: Input,
+    draw_list: DrawList,
+    state: GuiState,
+    id_stack: Vec<Id>,
+    layout_stack: Vec<LayoutFrame>,
+    clip_stack: Vec<Rect>,
+    window_stack: Vec<Id>,
+    /// Rect window frame terakhir yang selesai, urutan gambar
+    /// (belakangan = di atas). Dipakai untuk gating oklusi: hit-test
+    /// frame ini hanya boleh dimenangkan window teratas di bawah mouse
+    /// menurut susunan frame sebelumnya (lihat `mouse_reaches`).
+    prev_windows: Vec<(Id, Rect)>,
+    /// Rect window yang sudah dimulai pada frame aktif, urutan gambar.
+    current_windows: Vec<(Id, Rect)>,
+    frame_active: bool,
+    frame_count: u64,
+    elapsed_time: f32,
+}
+
+impl Default for FoxGui {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FoxGui {
+    /// Membuat konteks baru dengan style bawaan.
+    pub fn new() -> Self {
+        Self::with_style(Style::default())
+    }
+
+    /// Membuat konteks baru dengan style tertentu.
+    pub fn with_style(style: Style) -> Self {
+        Self {
+            style,
+            input: Input::default(),
+            draw_list: DrawList::new(),
+            state: GuiState::default(),
+            id_stack: Vec::new(),
+            layout_stack: Vec::new(),
+            clip_stack: Vec::new(),
+            window_stack: Vec::new(),
+            prev_windows: Vec::new(),
+            current_windows: Vec::new(),
+            frame_active: false,
+            frame_count: 0,
+            elapsed_time: 0.0,
+        }
+    }
+
+    /// Style aktif.
+    pub fn style(&self) -> &Style {
+        &self.style
+    }
+
+    /// Style aktif yang dapat diubah; berlaku untuk widget berikutnya.
+    pub fn style_mut(&mut self) -> &mut Style {
+        &mut self.style
+    }
+
+    /// Input frame aktif.
+    pub fn input(&self) -> &Input {
+        &self.input
+    }
+
+    /// Jumlah frame yang sudah dimulai sejak konteks dibuat.
+    pub fn frame_count(&self) -> u64 {
+        self.frame_count
+    }
+
+    /// Total waktu berjalan (jumlah `delta_time` semua frame), detik.
+    pub fn elapsed_time(&self) -> f32 {
+        self.elapsed_time
+    }
+
+    /// Apakah ada widget yang memegang fokus keyboard
+    /// (backend dapat memakai ini untuk memutuskan meneruskan ketikan).
+    ///
+    /// Nilainya mencerminkan frame terakhir yang dibangun. Bila widget
+    /// yang fokus hilang dari suatu frame, fokus dibersihkan di
+    /// [`FoxGui::end_frame`] frame itu, jadi nilai ini tidak macet
+    /// `true` selamanya.
+    pub fn wants_keyboard_input(&self) -> bool {
+        self.state.focused.is_some()
+    }
+
+    /// Apakah mouse sedang di atas / menekan GUI, sehingga backend
+    /// tidak boleh meneruskan klik ke aplikasi di belakangnya.
+    ///
+    /// `true` bila mouse di atas widget interaktif, sedang menekan
+    /// widget, atau berada di dalam badan window mana pun — termasuk
+    /// area kosong window, bukan hanya title bar dan widgetnya.
+    /// Posisi mouse dan rect window yang dipakai adalah dari frame
+    /// terakhir yang dibangun (dan window yang sudah dimulai pada
+    /// frame aktif), jadi backend sebaiknya membaca nilai ini setelah
+    /// `end_frame` untuk memutuskan routing event berikutnya.
+    pub fn wants_mouse_input(&self) -> bool {
+        if self.state.hot.is_some() || self.state.active.is_some() {
+            return true;
+        }
+        let mouse = self.input.mouse_pos;
+        self.prev_windows
+            .iter()
+            .chain(self.current_windows.iter())
+            .any(|(_, rect)| rect.contains(mouse))
+    }
+
+    /// Menghilangkan fokus keyboard saat ini.
+    pub fn clear_focus(&mut self) {
+        self.state.focused = None;
+    }
+
+    // -----------------------------------------------------------------
+    // Lifecycle frame
+    // -----------------------------------------------------------------
+
+    /// Memulai frame baru dengan input dari backend.
+    ///
+    /// Setelah ini, panggil widget-widget, lalu akhiri dengan
+    /// [`FoxGui::end_frame`].
+    pub fn begin_frame(&mut self, input: Input) {
+        debug_assert!(
+            !self.frame_active,
+            "begin_frame dipanggil dua kali tanpa end_frame"
+        );
+        self.elapsed_time += input.delta_time.max(0.0);
+        self.frame_count += 1;
+        self.input = input;
+        self.draw_list.clear();
+        self.state.hot = None;
+        self.id_stack.clear();
+        self.id_stack.push(Id::ROOT);
+        self.layout_stack.clear();
+        self.layout_stack.push(LayoutFrame::new(
+            Direction::Vertical,
+            Vec2::ZERO,
+            self.input.window_size.x,
+        ));
+        self.clip_stack.clear();
+        self.clip_stack
+            .push(Rect::new(Vec2::ZERO, self.input.window_size));
+        self.window_stack.clear();
+        self.current_windows.clear();
+        self.frame_active = true;
+    }
+
+    /// Mengakhiri frame dan mengembalikan data gambar untuk backend.
+    ///
+    /// Window yang lupa ditutup dengan `window_end` ditutup otomatis
+    /// agar draw list tetap valid. Widget yang sedang aktif/fokus tetapi
+    /// tidak digambar pada frame ini kehilangan state aktif/fokusnya di
+    /// sini, sehingga UI kondisional tidak membuat interaksi macet.
+    pub fn end_frame(&mut self) -> DrawData {
+        debug_assert!(self.frame_active, "end_frame tanpa begin_frame");
+        while self.window_stack.pop().is_some() {
+            self.pop_clip();
+            self.id_stack.pop();
+        }
+        self.layout_stack.clear();
+        self.id_stack.clear();
+        self.clip_stack.clear();
+        self.frame_active = false;
+        // Susunan window frame ini menjadi dasar gating oklusi frame
+        // berikutnya, dan state widget yang hilang dibersihkan.
+        self.prev_windows = std::mem::take(&mut self.current_windows);
+        self.state.end_frame_cleanup(self.frame_count);
+        DrawData {
+            draw_list: std::mem::take(&mut self.draw_list),
+            window_size: self.input.window_size,
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // ID stack
+    // -----------------------------------------------------------------
+
+    /// Id yang akan dimiliki widget berlabel `label` pada posisi stack
+    /// saat ini. Memperhitungkan pemisah `##` (lihat modul [`crate::id`]).
+    pub fn make_id(&self, label: &str) -> Id {
+        let parent = self.id_stack.last().copied().unwrap_or(Id::ROOT);
+        Id::derive(parent, split_label(label).1)
+    }
+
+    /// Mendorong scope identitas baru. Widget di dalamnya mendapat Id
+    /// turunan dari `label`, sehingga label yang sama di scope berbeda
+    /// tidak bertabrakan. Imbangi dengan [`FoxGui::pop_id`].
+    pub fn push_id(&mut self, label: &str) {
+        let id = self.make_id(label);
+        self.id_stack.push(id);
+    }
+
+    /// Seperti [`FoxGui::push_id`], tetapi dengan indeks angka
+    /// (mis. untuk item dalam list/loop).
+    pub fn push_id_index(&mut self, index: usize) {
+        let parent = self.id_stack.last().copied().unwrap_or(Id::ROOT);
+        self.id_stack.push(Id::derive_index(parent, index));
+    }
+
+    /// Mengakhiri scope identitas terakhir.
+    pub fn pop_id(&mut self) {
+        if self.id_stack.len() > 1 {
+            self.id_stack.pop();
+        } else {
+            debug_assert!(false, "pop_id tanpa push_id yang seimbang");
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Layout
+    // -----------------------------------------------------------------
+
+    /// Posisi kursor layout saat ini: tempat widget berikutnya diletakkan.
+    pub fn cursor_pos(&self) -> Vec2 {
+        self.layout_stack
+            .last()
+            .map(|frame| frame.cursor)
+            .unwrap_or(Vec2::ZERO)
+    }
+
+    /// Memindahkan kursor layout secara manual.
+    pub fn set_cursor_pos(&mut self, pos: Vec2) {
+        self.ensure_layout();
+        if let Some(frame) = self.layout_stack.last_mut() {
+            frame.cursor = pos;
+        }
+    }
+
+    /// Lebar yang masih tersedia pada baris/kolom saat ini.
+    pub fn available_width(&self) -> f32 {
+        self.layout_stack
+            .last()
+            .map(|frame| frame.remaining_width())
+            .unwrap_or(0.0)
+    }
+
+    /// Menambah ruang kosong sebesar spacing bawaan.
+    pub fn spacing(&mut self) {
+        let amount = match self.current_direction() {
+            Direction::Vertical => self.style.item_spacing.y,
+            Direction::Horizontal => self.style.item_spacing.x,
+        };
+        self.add_space(amount);
+    }
+
+    /// Menambah ruang kosong sebesar `amount` piksel searah layout aktif.
+    pub fn add_space(&mut self, amount: f32) {
+        self.ensure_layout();
+        let direction = self.current_direction();
+        if let Some(frame) = self.layout_stack.last_mut() {
+            match direction {
+                Direction::Vertical => frame.cursor.y += amount,
+                Direction::Horizontal => frame.cursor.x += amount,
+            }
+        }
+    }
+
+    /// Menata widget di dalam closure secara horizontal (berdampingan).
+    ///
+    /// ```no_run
+    /// # use foxgui::{FoxGui, Input};
+    /// # let mut gui = FoxGui::new();
+    /// # gui.begin_frame(Input::default());
+    /// gui.horizontal(|gui| {
+    ///     gui.button("Kiri");
+    ///     gui.button("Kanan");
+    /// });
+    /// # let _ = gui.end_frame();
+    /// ```
+    pub fn horizontal<R>(&mut self, content: impl FnOnce(&mut Self) -> R) -> R {
+        self.begin_horizontal();
+        let result = content(self);
+        self.end_horizontal();
+        result
+    }
+
+    /// Menata widget di dalam closure secara vertikal (bertumpuk).
+    /// Ini arah bawaan; berguna untuk mengelompokkan di dalam baris horizontal.
+    pub fn vertical<R>(&mut self, content: impl FnOnce(&mut Self) -> R) -> R {
+        self.begin_vertical();
+        let result = content(self);
+        self.end_vertical();
+        result
+    }
+
+    /// Memulai baris horizontal secara manual. Imbangi dengan
+    /// [`FoxGui::end_horizontal`]. Bentuk closure [`FoxGui::horizontal`]
+    /// lebih disarankan karena tidak bisa lupa ditutup.
+    pub fn begin_horizontal(&mut self) {
+        self.ensure_layout();
+        let (cursor, available) = match self.layout_stack.last() {
+            Some(frame) => (frame.cursor, frame.remaining_width()),
+            None => (Vec2::ZERO, self.input.window_size.x),
+        };
+        self.layout_stack
+            .push(LayoutFrame::new(Direction::Horizontal, cursor, available));
+    }
+
+    /// Mengakhiri baris horizontal dan menggeser kursor induk ke bawah.
+    pub fn end_horizontal(&mut self) {
+        let Some(frame) = self.pop_layout(Direction::Horizontal) else {
+            return;
+        };
+        let used_width = (frame.cursor.x - frame.start_x - self.style.item_spacing.x).max(0.0);
+        self.advance_parent(Vec2::new(used_width, frame.row_height));
+    }
+
+    /// Memulai kolom vertikal secara manual. Imbangi dengan
+    /// [`FoxGui::end_vertical`].
+    pub fn begin_vertical(&mut self) {
+        self.ensure_layout();
+        let (cursor, available) = match self.layout_stack.last() {
+            Some(frame) => (frame.cursor, frame.remaining_width()),
+            None => (Vec2::ZERO, self.input.window_size.x),
+        };
+        self.layout_stack
+            .push(LayoutFrame::new(Direction::Vertical, cursor, available));
+    }
+
+    /// Mengakhiri kolom vertikal dan menggeser kursor induk.
+    pub fn end_vertical(&mut self) {
+        let Some(frame) = self.pop_layout(Direction::Vertical) else {
+            return;
+        };
+        let used_height = (frame.cursor.y - frame.start_y - self.style.item_spacing.y).max(0.0);
+        self.advance_parent(Vec2::new(frame.available_width, used_height));
+    }
+
+    // -----------------------------------------------------------------
+    // Pengukuran teks
+    // -----------------------------------------------------------------
+
+    /// Memperkirakan ukuran teks pada ukuran font aktif.
+    ///
+    /// **Placeholder yang disengaja:** core belum memiliki font. Lebar
+    /// diperkirakan `0.6 * font_size` per karakter (`0.35` untuk spasi)
+    /// dan tinggi sama dengan `font_size`. Angka ini deterministik dan
+    /// cukup untuk layout MVP, tetapi *tidak* akurat untuk font nyata.
+    /// Ketika backend font/atlas ditambahkan, pengukuran ini akan
+    /// digantikan metrik font sebenarnya (lihat `docs/architecture.md`).
+    pub fn measure_text(&self, text: &str) -> Vec2 {
+        let font_size = self.style.font_size;
+        let width: f32 = text
+            .chars()
+            .map(|c| {
+                if c == ' ' {
+                    font_size * 0.35
+                } else {
+                    font_size * 0.6
+                }
+            })
+            .sum();
+        Vec2::new(width, font_size)
+    }
+
+    // -----------------------------------------------------------------
+    // Internal: dipakai widget-widget di crate ini
+    // -----------------------------------------------------------------
+
+    pub(crate) fn current_direction(&self) -> Direction {
+        self.layout_stack
+            .last()
+            .map(|frame| frame.direction)
+            .unwrap_or(Direction::Vertical)
+    }
+
+    pub(crate) fn ensure_layout(&mut self) {
+        if self.layout_stack.is_empty() {
+            self.layout_stack.push(LayoutFrame::new(
+                Direction::Vertical,
+                Vec2::ZERO,
+                self.input.window_size.x,
+            ));
+            if self.id_stack.is_empty() {
+                self.id_stack.push(Id::ROOT);
+            }
+            if self.clip_stack.is_empty() {
+                self.clip_stack
+                    .push(Rect::new(Vec2::ZERO, self.input.window_size));
+            }
+        }
+    }
+
+    /// Mengalokasikan area widget dari layout aktif.
+    pub(crate) fn allocate(&mut self, size: Vec2) -> Rect {
+        self.ensure_layout();
+        let spacing = self.style.item_spacing;
+        match self.layout_stack.last_mut() {
+            Some(frame) => frame.allocate(size, spacing),
+            None => Rect::new(Vec2::ZERO, size),
+        }
+    }
+
+    pub(crate) fn push_layout_frame(&mut self, frame: LayoutFrame) {
+        self.layout_stack.push(frame);
+    }
+
+    pub(crate) fn pop_layout_frame(&mut self) -> Option<LayoutFrame> {
+        self.layout_stack.pop()
+    }
+
+    fn pop_layout(&mut self, expected: Direction) -> Option<LayoutFrame> {
+        if self.layout_stack.len() <= 1 {
+            debug_assert!(false, "end layout tanpa begin yang seimbang");
+            return None;
+        }
+        let frame = self.layout_stack.pop()?;
+        debug_assert_eq!(frame.direction, expected, "arah layout tidak seimbang");
+        Some(frame)
+    }
+
+    fn advance_parent(&mut self, content_size: Vec2) {
+        let spacing = self.style.item_spacing;
+        if let Some(parent) = self.layout_stack.last_mut() {
+            match parent.direction {
+                Direction::Vertical => {
+                    parent.cursor.x = parent.start_x;
+                    parent.cursor.y += content_size.y + spacing.y;
+                }
+                Direction::Horizontal => {
+                    parent.cursor.x += content_size.x + spacing.x;
+                    parent.row_height = parent.row_height.max(content_size.y);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn draw(&mut self, command: DrawCommand) {
+        self.draw_list.push(command);
+    }
+
+    /// Mendorong clip baru. Clip efektif adalah *irisan* `rect` dengan
+    /// clip aktif saat ini, dan rect efektif itulah yang diterbitkan
+    /// sebagai [`DrawCommand::PushClip`], sehingga hit-test core dan
+    /// gambar backend selalu sepakat tentang area yang terlihat.
+    pub(crate) fn push_clip(&mut self, rect: Rect) {
+        let effective = self.current_clip().intersection(rect);
+        self.clip_stack.push(effective);
+        self.draw(DrawCommand::PushClip { rect: effective });
+    }
+
+    pub(crate) fn pop_clip(&mut self) {
+        // Hanya terbitkan PopClip bila benar-benar ada clip yang
+        // ditutup, agar pasangan PushClip/PopClip selalu seimbang.
+        if self.clip_stack.len() > 1 {
+            self.clip_stack.pop();
+            self.draw(DrawCommand::PopClip);
+        }
+    }
+
+    /// Clip efektif saat ini: irisan seluruh clip yang sedang aktif
+    /// (stack menyimpan hasil irisan di setiap tingkatnya).
+    pub(crate) fn current_clip(&self) -> Rect {
+        self.clip_stack
+            .last()
+            .copied()
+            .unwrap_or_else(|| Rect::new(Vec2::ZERO, self.input.window_size))
+    }
+
+    pub(crate) fn push_window_context(&mut self, id: Id) {
+        self.window_stack.push(id);
+    }
+
+    pub(crate) fn pop_window_context(&mut self) -> Option<Id> {
+        self.window_stack.pop()
+    }
+
+    pub(crate) fn open_window_count(&self) -> usize {
+        self.window_stack.len()
+    }
+
+    /// Mencatat rect window yang baru dimulai pada frame aktif, dalam
+    /// urutan gambar. Susunan ini menjadi `prev_windows` di akhir frame.
+    pub(crate) fn register_window(&mut self, id: Id, rect: Rect) {
+        self.current_windows.retain(|(existing, _)| *existing != id);
+        self.current_windows.push((id, rect));
+    }
+
+    /// Apakah mouse saat ini dapat "mencapai" widget milik window
+    /// `owner` (`None` = widget lepas di luar window mana pun), atau
+    /// terhalang window lain yang menutupinya.
+    ///
+    /// Model oklusi FoxGui (keputusan D3 review arsitektur): gating
+    /// berbasis susunan window *frame sebelumnya*, karena dalam
+    /// immediate-mode urutan gambar frame ini belum diketahui saat
+    /// widget pertama diproses, sedangkan `Response` dibutuhkan
+    /// aplikasi saat itu juga. Aturannya:
+    ///
+    /// - Bila tidak ada window frame sebelumnya di bawah mouse, semua
+    ///   widget dapat dicapai.
+    /// - Widget di dalam window hanya dapat dicapai bila window-nya
+    ///   adalah window teratas di bawah mouse, atau window-nya baru
+    ///   muncul frame ini (belum ada di susunan sebelumnya).
+    /// - Widget lepas hanya dapat dicapai bila window teratas di bawah
+    ///   mouse sudah dimulai (dan ditutup) lebih dulu pada frame ini,
+    ///   artinya widget itu digambar *di atas* window tersebut.
+    ///   Widget lepas yang digambar sebelum window berada di bawahnya
+    ///   dan terhalang.
+    ///
+    /// Konsekuensinya ada jeda satu frame untuk window yang baru muncul
+    /// atau baru berpindah menutupi widget lain; mulai frame berikutnya
+    /// gating-nya tepat. Di antara widget lepas yang saling tumpang
+    /// tindih tanpa window, yang pertama diproses memenangkan interaksi
+    /// (first-wins).
+    pub(crate) fn mouse_reaches(&self, owner: Option<Id>) -> bool {
+        let mouse = self.input.mouse_pos;
+        let Some(top) = self
+            .prev_windows
+            .iter()
+            .rev()
+            .find(|(_, rect)| rect.contains(mouse))
+            .map(|(id, _)| *id)
+        else {
+            return true;
+        };
+        match owner {
+            Some(owner_id) => {
+                owner_id == top || !self.prev_windows.iter().any(|(id, _)| *id == owner_id)
+            }
+            None => self.current_windows.iter().any(|(id, _)| *id == top),
+        }
+    }
+
+    /// Seperti [`FoxGui::mouse_reaches`], dengan pemilik widget diambil
+    /// dari window terdalam yang sedang terbuka.
+    pub(crate) fn mouse_reaches_current(&self) -> bool {
+        self.mouse_reaches(self.window_stack.last().copied())
+    }
+
+    pub(crate) fn state(&self) -> &GuiState {
+        &self.state
+    }
+
+    pub(crate) fn state_mut(&mut self) -> &mut GuiState {
+        &mut self.state
+    }
+
+    pub(crate) fn is_active(&self, id: Id) -> bool {
+        self.state.active == Some(id)
+    }
+
+    pub(crate) fn is_focused(&self, id: Id) -> bool {
+        self.state.focused == Some(id)
+    }
+
+    /// Logika interaksi bersama semua widget yang dapat diklik:
+    /// hover, tekan (menjadi aktif + fokus), dan klik
+    /// (ditekan lalu dilepas di atas widget yang sama).
+    pub(crate) fn interact(&mut self, id: Id, rect: Rect) -> Response {
+        self.interact_in_window(id, rect, self.window_stack.last().copied())
+    }
+
+    /// Seperti [`FoxGui::interact`], tetapi pemilik window dinyatakan
+    /// eksplisit. Dipakai title bar window, yang berinteraksi sebelum
+    /// window-nya masuk window stack.
+    pub(crate) fn interact_in_window(&mut self, id: Id, rect: Rect, owner: Option<Id>) -> Response {
+        self.state.mark_seen(id, self.frame_count);
+        let mouse = self.input.mouse_pos;
+        let inside = rect.contains(mouse) && self.current_clip().contains(mouse);
+        // Widget yang sedang aktif (diseret) selalu dapat dicapai mouse,
+        // termasuk saat mouse bergerak di atas window lain: drag capture.
+        let reachable = self.state.active == Some(id) || self.mouse_reaches(owner);
+        let hovered =
+            inside && reachable && (self.state.active.is_none() || self.state.active == Some(id));
+        if hovered {
+            self.state.hot = Some(id);
+        }
+
+        let mut response = Response::new(id, rect);
+        response.set_hovered(hovered);
+
+        if hovered && self.input.is_mouse_pressed(MouseButton::Left) {
+            self.state.active = Some(id);
+            self.state.focused = Some(id);
+        }
+
+        if self.state.active == Some(id) {
+            if self.input.is_mouse_released(MouseButton::Left) {
+                response.set_clicked(inside);
+                self.state.active = None;
+            } else if !self.input.is_mouse_down(MouseButton::Left) {
+                // Tombol sudah tidak ditahan tetapi event lepas terlewat
+                // (mis. fokus window hilang): bersihkan state aktif.
+                self.state.active = None;
+            }
+        }
+
+        response.set_focused(self.state.focused == Some(id));
+        response
+    }
+}

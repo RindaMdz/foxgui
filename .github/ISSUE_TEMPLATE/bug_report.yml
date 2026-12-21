@@ -1,0 +1,25 @@
+name: Laporan bug
+description: Laporkan perilaku FoxGui yang tidak sesuai harapan
+title: "[bug] "
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Deskripsi bug
+      description: Apa yang terjadi, dan apa yang Anda harapkan?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Langkah reproduksi
+      description: Contoh kode minimal (ideal: urutan frame/input) untuk memicu bug.
+      render: rust
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versi FoxGui & Rust
+      placeholder: "foxgui 0.1.0, rustc 1.xx"

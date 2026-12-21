@@ -1,0 +1,18 @@
+[package]
+name = "foxgui"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.70"
+description = "Library GUI immediate-mode yang bersih dan modular untuk Rust, terpisah dari backend rendering dan platform."
+license = "MIT"
+readme = "README.md"
+keywords = ["gui", "immediate-mode", "ui", "rust"]
+categories = ["gui"]
+
+# Core FoxGui sengaja TANPA dependensi eksternal.
+# Backend (wgpu, winit, font, dsb.) akan hidup di crate terpisah di masa depan.
+[dependencies]
+
+[profile.release]
+# Library kecil: utamakan keterbacaan dan ukuran wajar, bukan optimasi ekstrem.
+opt-level = 3

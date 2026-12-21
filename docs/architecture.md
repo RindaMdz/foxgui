@@ -1,0 +1,191 @@
+# Arsitektur FoxGui
+
+Dokumen ini menjelaskan keputusan desain FoxGui MVP: mengapa bentuknya
+seperti ini, bagaimana data mengalir, dan bagaimana ia akan tumbuh.
+
+## Keputusan utama: satu crate dulu
+
+Spesifikasi awal mempertimbangkan Cargo workspace dengan crate
+`foxgui`, `foxgui-core`, `foxgui-types`, dan `foxgui-backend-wgpu`.
+Untuk MVP, FoxGui dimulai sebagai **satu crate** karena:
+
+1. Belum ada backend, jadi crate backend akan kosong.
+2. Batas antara "types" dan "core" belum terbukti oleh pemakaian nyata;
+   memisahkannya sekarang hanya menambah gesekan (versi, re-export,
+   dependensi antar-crate) tanpa manfaat.
+3. Satu crate lebih mudah dipahami kontributor baru dan lebih cepat
+   dikompilasi/ditest.
+
+Yang penting, **batas modul di dalam crate sudah mengikuti batas crate
+masa depan**:
+
+| Modul sekarang | Calon crate masa depan |
+| --- | --- |
+| `geometry`, `style` (warna), `id` | `foxgui-types` |
+| `context`, `input`, `layout`, `state`, `response`, `draw`, `widgets` | `foxgui-core` |
+| (belum ada) | `foxgui-backend-wgpu`, `foxgui-backend-winit`, ... |
+| `lib.rs` (re-export) | `foxgui` (facade) |
+
+Migrasi nanti bersifat mekanis: pindahkan file, sesuaikan `use`, dan
+jadikan `foxgui` facade yang me-re-export core + backend bawaan.
+Aturan yang menjaga migrasi tetap mudah: **core tidak boleh bergantung
+pada backend apa pun**, dan saat ini core bahkan tidak memiliki
+dependensi eksternal sama sekali.
+
+## Aliran data satu frame
+
+```text
+Platform (winit/SDL/OS)          Aplikasi Anda
+        │                              │
+        │ event                        │ state (bool, f32, String)
+        ▼                              ▼
+   ┌─────────┐   Input    ┌──────────────────────────────┐
+   │ Backend │ ─────────► │ FoxGui::begin_frame(input)   │
+   └─────────┘            │   gui.window(...).begin()    │
+        ▲                 │   gui.button(...).clicked()  │
+        │                 │   gui.slider(..., &mut nilai)│
+        │ DrawData        │   gui.window_end()           │
+        └──────────────── │ FoxGui::end_frame()          │
+                          └──────────────────────────────┘
+   Backend renderer menggambar DrawCommand satu per satu
+   (rect, lingkaran, garis, teks, clip) dalam urutan daftar.
+```
+
+Tiga kontrak yang memisahkan core dari dunia luar:
+
+- **`Input`** — snapshot satu frame dari platform: mouse, keyboard,
+  teks yang diketik, scroll, delta time, ukuran area gambar.
+- **`Response`** — hasil interaksi widget yang langsung dibaca aplikasi.
+- **`DrawData` / `DrawCommand`** — perintah gambar primitif untuk
+  renderer. Core tidak menggambar apa pun sendiri.
+
+Karena kontraknya berupa data biasa, core dapat diuji tanpa window:
+integration test di `tests/` menyusun `Input` secara manual, mensimulasi
+klik/drag/ketik frame demi frame, dan memeriksa `Response` serta draw
+list. Contoh di `examples/` melakukan hal yang sama secara headless.
+
+## Tanggung jawab modul
+
+- **`context`** — `FoxGui`: lifecycle frame, input aktif, style aktif,
+  ID stack, layout stack, clip stack, draw list, dan logika interaksi
+  bersama (hover/tekan/klik). Satu instance = satu GUI; tanpa global state.
+- **`input`** — tipe input platform-agnostic (`Input`, `MouseButton`, `Key`).
+- **`id`** — identitas widget: hash FNV-1a deterministik dari label dan
+  ID stack, plus pemisah `##` (tampilan vs identitas).
+- **`layout`** — mesin layout berbasis kursor. Frame layout vertikal
+  menggeser kursor ke bawah, frame horizontal ke kanan sambil mengingat
+  tinggi baris. Sengaja sederhana dan mudah diprediksi; bukan flexbox.
+- **`style`** — `Color` RGBA, palet `Colors`, dan parameter `Style`
+  (font size, spacing, padding, rounding, border).
+- **`state`** — state interaksi yang bertahan antar-frame: widget
+  hot/active/focused, kursor teks, posisi & scroll window. Nilai widget
+  *tidak* disimpan di sini; itu milik aplikasi.
+- **`response`** — hasil satu pemanggilan widget.
+- **`draw`** — `DrawCommand`, `DrawList`, `DrawData`.
+- **`widget`** — trait `Widget` sebagai jalur ekstensi widget kustom
+  (`gui.add(widget)`), di samping method bawaan yang lebih ergonomis.
+- **`widgets/*`** — satu file per widget. Setiap widget dalam satu
+  pemanggilan: menghitung ukuran, mengalokasikan area layout, memproses
+  input, mencatat draw command, mengembalikan `Response`.
+
+## Interaksi: hot / active / focused
+
+- **Hot**: widget di bawah mouse pada frame ini.
+- **Active**: widget yang ditekan dan mouse masih ditahan. Klik
+  terdaftar saat tombol dilepas *di atas widget yang sama*, sehingga
+  menyeret mouse keluar membatalkan klik. Slider memakai keadaan aktif
+  untuk drag, termasuk saat mouse keluar dari track (nilai di-clamp).
+- **Focused**: widget pemegang fokus keyboard (input teks, slider untuk
+  panah kiri/kanan). Klik di luar field teks melepas fokus; Enter/Escape
+  juga.
+
+Setiap widget interaktif mencatat frame terakhir ia terlihat
+(*last-seen*). Di `end_frame`, `active`/`focused` yang widgetnya tidak
+digambar pada frame itu dibersihkan, sehingga UI kondisional — misalnya
+tombol yang menutup panelnya sendiri saat ditekan, atau field teks yang
+disembunyikan saat fokus — tidak membuat interaksi macet selamanya dan
+`wants_keyboard_input()` tidak stuck `true`. State persisten per-widget
+(posisi/scroll window, kursor teks) dipertahankan 3600 frame setelah
+terakhir terlihat (agar window yang disembunyikan sebentar mengingat
+posisinya), lalu dibersihkan agar label dinamis tidak membocorkan
+memori sepanjang umur aplikasi.
+
+## Oklusi / z-order
+
+Urutan gambar adalah painter's order (yang digambar belakangan di atas),
+dan hit-test menghormatinya untuk window: hanya window **teratas** di
+bawah mouse yang menerima klik dan scroll, widget di dalam window yang
+tertutup window lain tidak hover/klik, widget lepas yang digambar
+sebelum window berada di bawahnya dan terhalang, dan badan window
+dianggap milik GUI oleh `wants_mouse_input()` (klik tidak tembus ke
+aplikasi). Widget yang sedang diseret (active) tetap menerima mouse di
+mana pun (drag capture).
+
+Karena `Response` dibutuhkan aplikasi segera saat widget dipanggil,
+urutan gambar frame ini belum diketahui ketika widget pertama diproses.
+Gating oklusi karena itu memakai susunan rect window **frame
+sebelumnya** (keputusan D3 pada `docs/review-arsitektur-api.md`).
+Konsekuensinya jeda satu frame untuk window yang baru muncul atau baru
+berpindah menutupi widget lain; mulai frame berikutnya gating-nya
+tepat. Di antara widget lepas yang saling tumpang tindih tanpa window,
+yang pertama diproses memenangkan interaksi (first-wins).
+
+## Clipping
+
+Clip adalah stack, dan clip efektif adalah **irisan** seluruh clip yang
+aktif. Core menghitung irisan itu sendiri: `DrawCommand::PushClip`
+membawa rect efektif yang sudah di-intersect dengan clip induknya,
+backend cukup mengganti scissor-nya dengan rect itu dan memulihkan clip
+sebelumnya pada `PopClip` (kontrak persisnya di dokumentasi modul
+`draw`). Clip awal adalah seluruh area gambar (`DrawData::window_size`),
+pasangan push/pop dalam `DrawData` selalu seimbang, dan hit-test memakai
+clip efektif yang sama sehingga area terlihat dan area terklik sepakat.
+
+## Semantik slider tidak valid
+
+Slider tidak pernah panic dan tidak menghasilkan draw command
+NaN/inf: range terbalik ditukar, batas `NaN` diganti batas lainnya
+(keduanya `NaN` menjadi `0.0..=0.0`), batas tak hingga di-clamp ke
+`±f32::MAX`, nilai `NaN` menjadi batas bawah, dan nilai di luar range
+di-clamp. `slider_int` dihitung dengan aritmetika integer/`f64` (bukan
+lewat `f32`), sehingga nilai di atas 2^24 tidak berubah diam-diam tanpa
+interaksi.
+
+## Pengukuran teks: placeholder yang jujur
+
+Core belum memiliki font. `FoxGui::measure_text` memperkirakan lebar
+teks sebagai `0.6 * font_size` per karakter (`0.35` untuk spasi) dan
+tinggi sama dengan `font_size`. Ini deterministik dan cukup untuk layout
+MVP, tetapi **tidak akurat** untuk font nyata.
+
+Ketika backend font ditambahkan, pengukuran harus berasal dari metrik
+font sebenarnya (font atlas). Rencana evolusinya: backend menyerahkan
+kemampuan ukur teks ke core (mis. trait `TextMeasurer` yang dipasang ke
+`FoxGui`), tanpa mengubah API widget. Sampai saat itu, jangan
+mengandalkan lebar teks FoxGui untuk keselarasan piksel-sempurna.
+
+## Scroll
+
+`Input::scroll_delta.y` positif berarti gulir ke bawah, dalam satuan
+"notch"/baris roda mouse. Window teratas di bawah mouse menggeser
+kontennya 24 piksel per satuan dan men-clip konten ke area window;
+window yang tertutup window lain tidak ikut bergulir. Belum ada
+scrollbar visual dan belum ada batas bawah scroll berdasarkan tinggi
+konten (konten dapat digulir melewati ujungnya).
+
+## Yang sengaja belum ada
+
+Backend wgpu/winit, font atlas, seleksi teks/clipboard/IME, collapse &
+resize window, menu, tabel, docking, layout lanjutan, animasi, dan
+aksesibilitas. Semuanya direncanakan di atas fondasi ini tanpa mengubah
+kontrak `Input`/`Response`/`DrawData` secara fundamental.
+
+## Prinsip yang dijaga
+
+- KISS, separation of concerns, composition over inheritance,
+  explicit over implicit.
+- Zero unnecessary global state; `#![forbid(unsafe_code)]`.
+- API publik minimal tetapi ekspresif; readability di atas optimasi
+  prematur.
+- Desain orisinal FoxGui: terinspirasi konsep immediate-mode GUI secara
+  umum, tanpa menyalin kode atau API library lain.
