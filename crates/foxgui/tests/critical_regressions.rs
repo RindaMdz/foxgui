@@ -1,8 +1,8 @@
-//! Test regresi untuk empat temuan kritis review arsitektur/API
-//! (`docs/review-arsitektur-api.md`): K1 state macet, K2 oklusi,
-//! K3 clip intersect, K4 slider tidak valid.
+//! Regression tests for four critical correctness issues:
+//! K1 stuck state, K2 occlusion,
+//! K3 clip intersect, K4 invalid slider ranges.
 
-// Range terbalik di file ini disengaja: itulah yang sedang diuji (K4).
+// Reversed ranges in this file are deliberate: that is what K4 tests.
 #![allow(clippy::reversed_empty_ranges)]
 
 use foxgui::{DrawCommand, FoxGui, Input, MouseButton, Rect, Vec2};

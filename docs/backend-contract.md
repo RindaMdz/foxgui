@@ -6,8 +6,7 @@ penulis backend dapat mengimplementasikan renderer dan integrasi
 platform **tanpa menebak** semantik apa pun. Bila perilaku core dan
 dokumen ini bertentangan, itu bug — laporkan.
 
-Kontrak ini dikunci pada Tahap 1 (2026-12-21) menindaklanjuti temuan
-S1/S7 dan rekomendasi D1/D4/D5 pada `docs/review-arsitektur-api.md`.
+Kontrak ini adalah acuan resmi bagi penulis backend FoxGui.
 
 ## 1. Pembagian tanggung jawab
 

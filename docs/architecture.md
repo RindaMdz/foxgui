@@ -140,7 +140,7 @@ mana pun (drag capture).
 Karena `Response` dibutuhkan aplikasi segera saat widget dipanggil,
 urutan gambar frame ini belum diketahui ketika widget pertama diproses.
 Gating oklusi karena itu memakai susunan rect window **frame
-sebelumnya** (keputusan D3 pada `docs/review-arsitektur-api.md`).
+sebelumnya**.
 Konsekuensinya jeda satu frame untuk window yang baru muncul atau baru
 berpindah menutupi widget lain; mulai frame berikutnya gating-nya
 tepat. Di antara widget lepas yang saling tumpang tindih tanpa window,

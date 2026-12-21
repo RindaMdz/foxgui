@@ -124,8 +124,7 @@ foxgui/
 ├── README.md  LICENSE  CONTRIBUTING.md  CHANGELOG.md
 ├── docs/
 │   ├── architecture.md
-│   ├── backend-contract.md # kontrak persis untuk penulis backend
-│   └── review-arsitektur-api.md
+│   └── backend-contract.md # kontrak persis untuk penulis backend
 └── crates/
     ├── foxgui/             # core, nol dependensi
     │   ├── src/            # context, input, layout, draw, widgets, ...

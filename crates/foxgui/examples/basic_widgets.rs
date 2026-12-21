@@ -13,7 +13,7 @@ fn main() {
     let mut enabled = true;
     let mut volume = 0.6_f32;
     let mut count = 3_i32;
-    let mut name = String::from("Rinda");
+    let mut name = String::from("Fox");
     let mut clicks = 0_u32;
 
     // A few frames, to show the UI is redescribed every frame and

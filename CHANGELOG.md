@@ -133,8 +133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Four critical findings from the architecture/API review
-  (`docs/review-arsitektur-api.md`), each with a regression test in
+- Four critical correctness issues, each with a regression test in
   `tests/critical_regressions.rs`:
   - **K1** — `active`/`focused` state no longer gets stuck when a
     widget disappears from the next frame (conditional UI); cleanup

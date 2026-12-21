@@ -132,8 +132,7 @@ foxgui/
 ├── README.md  README.id.md  LICENSE  CONTRIBUTING.md  CHANGELOG.md
 ├── docs/
 │   ├── architecture.md
-│   ├── backend-contract.md # exact contract for backend authors
-│   └── review-arsitektur-api.md
+│   └── backend-contract.md # exact contract for backend authors
 └── crates/
     ├── foxgui/             # core, zero dependencies
     │   ├── src/            # context, input, layout, draw, widgets, ...
