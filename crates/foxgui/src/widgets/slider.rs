@@ -96,6 +96,11 @@ impl FoxGui {
     /// ranges are swapped, `NaN`/infinite bounds and values are sanitized —
     /// see the `widgets::slider` module documentation for the exact semantics.
     /// This slider never panics because of its range or value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if another interactive widget with the same Id was
+    /// already built this frame (see the [`crate::id`] module).
     pub fn slider(&mut self, label: &str, value: &mut f32, range: RangeInclusive<f32>) -> Response {
         let (min, max) = sanitize_bounds(*range.start(), *range.end());
         let span = max - min;
@@ -135,6 +140,11 @@ impl FoxGui {
     /// do not change without interaction. Reversed ranges are swapped;
     /// out-of-range values are clamped. Keyboard arrows step by
     /// `max(1, span / 100)`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if another interactive widget with the same Id was
+    /// already built this frame (see the [`crate::id`] module).
     pub fn slider_int(
         &mut self,
         label: &str,
@@ -196,7 +206,8 @@ impl FoxGui {
         let rect = self.allocate(size);
         let track = Rect::new(rect.min, Vec2::new(track_width, rect.height()));
         let id = self.make_id(label);
-        let response = self.interact(id, rect);
+        self.register_interactive_id(id, label);
+        let response = self.interact_keyboard(id, rect);
 
         // A drag is only valid if the press started on the track, not the
         // label (S6). Record the drag origin when the button is first pressed;

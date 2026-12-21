@@ -111,9 +111,12 @@ manual, mensimulasi klik/drag/ketik frame demi frame, dan memeriksa
   terdaftar saat tombol dilepas *di atas widget yang sama*, sehingga
   menyeret mouse keluar membatalkan klik. Slider memakai keadaan aktif
   untuk drag, termasuk saat mouse keluar dari track (nilai di-clamp).
-- **Focused**: widget pemegang fokus keyboard (input teks, slider untuk
-  panah kiri/kanan). Klik di luar field teks melepas fokus; Enter/Escape
-  juga.
+- **Focused**: widget pemegang fokus keyboard. Hanya input teks dan
+  slider (panah kiri/kanan) yang mengambilnya; klik button, checkbox,
+  title bar/badan window, label, atau area kosong melepas fokus
+  sebelumnya, sehingga `wants_keyboard_input()` hanya `true` selama
+  pengonsumsi keyboard terfokus. Enter/Escape pada field teks juga
+  melepas fokus.
 
 Setiap widget interaktif mencatat frame terakhir ia terlihat
 (*last-seen*). Di `end_frame`, `active`/`focused` yang widgetnya tidak
@@ -122,9 +125,16 @@ tombol yang menutup panelnya sendiri saat ditekan, atau field teks yang
 disembunyikan saat fokus — tidak membuat interaksi macet selamanya dan
 `wants_keyboard_input()` tidak stuck `true`. State persisten per-widget
 (posisi/scroll window, kursor teks) dipertahankan 3600 frame setelah
-terakhir terlihat (agar window yang disembunyikan sebentar mengingat
+terakhir dibangun (agar window yang disembunyikan sebentar mengingat
 posisinya), lalu dibersihkan agar label dinamis tidak membocorkan
-memori sepanjang umur aplikasi.
+memori sepanjang umur aplikasi. Konten di dalam window collapsed
+tetap dibangun setiap frame (suppressed: tidak digambar/interaktif),
+jadi state persistennya dipertahankan selama itu, tetapi
+`active`/`focused`-nya tetap dibersihkan. State programatik dari
+`set_window_collapsed` sebelum window pertama muncul juga
+dipertahankan dengan aturan retensi yang sama. Dua widget interaktif
+dengan Id yang sama dalam satu frame panic dengan pesan yang
+menyebut labelnya, alih-alih diam-diam berbagi state.
 
 ## Oklusi / z-order
 

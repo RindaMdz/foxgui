@@ -10,6 +10,13 @@ impl FoxGui {
     /// Show a checkbox bound to the application's `value`.
     ///
     /// Clicking toggles the value and sets [`Response::changed`].
+    /// Checkboxes do not take keyboard focus; pressing one
+    /// releases any text/slider focus.
+    ///
+    /// # Panics
+    ///
+    /// Panics if another interactive widget with the same Id was
+    /// already built this frame (see the [`crate::id`] module).
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> Response {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);
@@ -21,6 +28,7 @@ impl FoxGui {
         );
         let rect = self.allocate(size);
         let id = self.make_id(label);
+        self.register_interactive_id(id, label);
         let mut response = self.interact(id, rect);
 
         if response.clicked() {

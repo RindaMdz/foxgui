@@ -85,7 +85,11 @@ impl Response {
         self.changed
     }
 
-    /// The widget holds keyboard focus (e.g. an active text input).
+    /// The widget holds keyboard focus. Only keyboard-consuming
+    /// widgets (`text_input`, `slider`, `slider_int`) can hold it;
+    /// this is always `false` for buttons, checkboxes, labels,
+    /// separators, and windows, and pressing those releases any
+    /// existing keyboard focus.
     pub fn focused(&self) -> bool {
         self.focused
     }

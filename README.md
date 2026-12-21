@@ -77,13 +77,20 @@ fit a closure, and is also a doctest in the same file.
 - **ID system** — deterministic hash of the label plus an ID stack
   (`push_id`/`pop_id`), including the `##` separator that splits
   display text from identity: `"Save##a"` and `"Save##b"` look the
-  same but are different widgets.
+  same but are different widgets. Two interactive widgets with the
+  same Id in one frame panic with a message naming the label
+  instead of silently sharing state; the same label in different
+  scopes is fine.
 - **Internal state** — hovered/active/focused widgets, text cursor
   positions, and window positions, all per `FoxGui` instance (no
-  global state). Active/focused widgets that disappear next frame
-  (conditional UI) are cleaned up automatically, and persistent
-  state for long-unseen widgets/windows is dropped so it does not
-  leak memory.
+  global state). Only `text_input` and sliders take keyboard
+  focus; clicking anything else releases it, so
+  `wants_keyboard_input()` is only `true` while a keyboard
+  consumer is focused. Active/focused widgets that disappear next
+  frame (conditional UI) are cleaned up automatically, persistent
+  state of content inside a collapsed window is retained while it
+  keeps being built, and state for long-unseen widgets/windows is
+  dropped so it does not leak memory.
 - **Window occlusion** — the topmost window under the mouse wins
   clicks and scroll; clicks on a window body do not fall through
   to the application (`wants_mouse_input()`), and widgets under a

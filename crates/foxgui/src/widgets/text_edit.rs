@@ -29,6 +29,11 @@ impl FoxGui {
     ///
     /// [`Response::changed`] is set on the frame the contents change,
     /// and [`Response::has_selection`] reports a non-empty selection.
+    ///
+    /// # Panics
+    ///
+    /// Panics if another interactive widget with the same Id was
+    /// already built this frame (see the [`crate::id`] module).
     /// The cursor and selection move by grapheme cluster (see the
     /// crate-internal segmentation module for the covered subset).
     pub fn text_input(&mut self, label: &str, text: &mut String) -> Response {
@@ -46,6 +51,7 @@ impl FoxGui {
         let rect = self.allocate(size);
         let field = Rect::new(rect.min, Vec2::new(field_width, rect.height()));
         let id = self.make_id(label);
+        self.register_interactive_id(id, label);
 
         // Clicking outside both the field and its label releases
         // focus. Clicking the label focuses via `interact` below
@@ -57,7 +63,7 @@ impl FoxGui {
             self.clear_focus();
         }
 
-        let mut response = self.interact(id, rect);
+        let mut response = self.interact_keyboard(id, rect);
         if response.hovered() && field.contains(self.input().mouse_pos) {
             self.request_cursor(MouseCursor::Text);
         }

@@ -76,12 +76,19 @@ closure, dan juga menjadi doctest di file yang sama.
 - **Sistem ID** — hash deterministik dari label + ID stack
   (`push_id`/`pop_id`), termasuk pemisah `##` untuk membedakan teks
   tampilan dari identitas: `"Simpan##a"` dan `"Simpan##b"` tampil sama
-  tetapi widget berbeda.
+  tetapi widget berbeda. Dua widget interaktif dengan Id yang sama
+  dalam satu frame panic dengan pesan yang menyebut labelnya,
+  bukan diam-diam berbagi state; label yang sama di scope berbeda
+  tidak masalah.
 - **State internal** — widget hover/aktif/fokus, posisi kursor teks, dan
   posisi window, semuanya per-instance `FoxGui` (tanpa global state).
-  Widget aktif/fokus yang hilang dari frame berikutnya (UI kondisional)
-  dibersihkan otomatis, dan state persisten widget/window yang lama
-  tidak terlihat dibuang agar tidak membocorkan memori.
+  Hanya `text_input` dan slider yang mengambil fokus keyboard; klik
+  di tempat lain melepasnya, jadi `wants_keyboard_input()` hanya
+  `true` selama pengonsumsi keyboard terfokus. Widget aktif/fokus
+  yang hilang dari frame berikutnya (UI kondisional) dibersihkan
+  otomatis, state persisten konten di dalam window collapsed
+  dipertahankan selama terus dibangun, dan state widget/window
+  yang lama tidak terlihat dibuang agar tidak membocorkan memori.
 - **Oklusi window** — window teratas di bawah mouse memenangkan klik dan
   scroll; klik di badan window tidak tembus ke aplikasi
   (`wants_mouse_input()`), dan widget di bawah window tidak menerima

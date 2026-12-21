@@ -164,7 +164,9 @@ impl<'a> WindowBuilder<'a> {
     ///
     /// # Panics
     ///
-    /// Panics if called outside a frame.
+    /// Panics if called outside a frame, or if another window (or
+    /// interactive widget) with the same Id was already built this
+    /// frame (see the [`crate::id`] module).
     pub fn begin(self) -> bool {
         let Self {
             gui,
@@ -199,7 +201,9 @@ impl<'a> WindowBuilder<'a> {
     ///
     /// # Panics
     ///
-    /// Panics if called outside a frame.
+    /// Panics if called outside a frame, or if another window (or
+    /// interactive widget) with the same Id was already built this
+    /// frame (see the [`crate::id`] module).
     pub fn show<R>(self, content: impl FnOnce(&mut FoxGui) -> R) -> Option<R> {
         let Self {
             gui,
@@ -269,9 +273,15 @@ impl FoxGui {
     /// Sets the collapsed status of the window titled `title` (in the
     /// current Id scope) programmatically. Takes effect from the next
     /// frame that window is built; a window that has never appeared
-    /// remembers this value as its initial status.
+    /// remembers this value as its initial status, including across
+    /// frames in which it is not built yet (subject to the same
+    /// long-term retention limit as other window state).
     pub fn set_window_collapsed(&mut self, title: &str, collapsed: bool) {
         let id = self.make_id(title);
+        // Refresh retention so an empty frame does not immediately
+        // collect this programmatic state.
+        let frame = self.frame_count();
+        self.state_mut().mark_state_seen(id, frame);
         let cascade = 20.0 + 24.0 * (self.known_window_count() % 8) as f32;
         let state = self.state_mut().windows.entry(id).or_insert(WindowState {
             pos: Vec2::new(cascade, cascade),
@@ -342,7 +352,11 @@ impl FoxGui {
         if parent_suppressed {
             // Window inside a collapsed window: not drawn, not
             // interactive, not registered for occlusion. The stacks
-            // are still pushed so begin/end balance.
+            // are still pushed so begin/end balance. Its persistent
+            // state (position, size, scroll, collapse) is retained
+            // for as long as it keeps being built while suppressed.
+            let frame = self.frame_count();
+            self.state_mut().mark_state_seen(id, frame);
             let rect = Rect::new(pos, Vec2::new(size.x, title_height));
             self.push_clip(rect);
             self.push_id(title);
@@ -362,6 +376,10 @@ impl FoxGui {
             return true;
         }
 
+        // A second window with the same Id this frame would share
+        // position/scroll/collapse state; reject it like any other
+        // duplicate interactive Id.
+        self.register_interactive_id(id, title);
         let visible_height = if collapsed { title_height } else { size.y };
         let rect_now = Rect::new(pos, Vec2::new(size.x, visible_height));
         let viewport_height = (size.y - title_height).max(0.0);
@@ -388,6 +406,18 @@ impl FoxGui {
         let bottom_id = Id::derive(id, "##resize-bottom");
         let scrollbar_id = Id::derive(id, "##scrollbar");
         let collapse_id = Id::derive(id, "##collapse");
+        // Chrome Ids are interactive too: register them so a user
+        // widget whose identity collides with one is reported as a
+        // duplicate instead of silently sharing interaction state.
+        if !collapsed {
+            self.register_interactive_id(corner_id, title);
+            self.register_interactive_id(bottom_id, title);
+        }
+        if scrollbar.is_some() {
+            self.register_interactive_id(scrollbar_id, title);
+        }
+        self.register_interactive_id(right_id, title);
+        self.register_interactive_id(collapse_id, title);
 
         let right = pos.x + size.x;
         let bottom = pos.y + visible_height;

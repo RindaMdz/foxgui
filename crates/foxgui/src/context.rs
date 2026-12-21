@@ -5,6 +5,8 @@
 //! There is no global state, so several instances can live side by
 //! side, for example for tests or separate UIs.
 
+use std::collections::HashSet;
+
 use crate::draw::{DrawCommand, DrawData, DrawList, MouseCursor};
 use crate::geometry::{Rect, Vec2};
 use crate::id::{split_label, Id};
@@ -58,6 +60,11 @@ pub struct FoxGui {
     /// Rects of windows already started in the active frame, in draw
     /// order.
     current_windows: Vec<(Id, Rect)>,
+    /// Interactive widget Ids already built in the active frame.
+    /// A second interactive widget with the same Id in one frame is
+    /// an application bug (the two would silently share state), so
+    /// registering it panics; see `register_interactive_id`.
+    seen_interactive_ids: HashSet<Id>,
     frame_active: bool,
     frame_count: u64,
     elapsed_time: f32,
@@ -103,6 +110,7 @@ impl FoxGui {
             mouse_cursor: MouseCursor::Default,
             prev_windows: Vec::new(),
             current_windows: Vec::new(),
+            seen_interactive_ids: HashSet::new(),
             frame_active: false,
             frame_count: 0,
             elapsed_time: 0.0,
@@ -134,10 +142,15 @@ impl FoxGui {
         self.elapsed_time
     }
 
-    /// Whether some widget holds keyboard focus (the backend can use
-    /// this to decide whether to forward keystrokes).
+    /// Whether a keyboard-consuming widget holds keyboard focus
+    /// (the backend can use this to decide whether to forward
+    /// keystrokes).
     ///
-    /// The value reflects the last frame built. If the focused widget
+    /// Only `text_input` and `slider`/`slider_int` take keyboard
+    /// focus. Clicking a button, checkbox, window title bar or
+    /// body, a label, or empty space does not set this value and
+    /// releases any previous text/slider focus instead. The value
+    /// reflects the last frame built; if the focused widget
     /// disappears from a frame, focus is cleared in that frame's
     /// [`FoxGui::end_frame`], so this value does not stick at `true`
     /// forever.
@@ -202,6 +215,15 @@ impl FoxGui {
         self.style.sanitize();
         input.keys_pressed.dedup();
         self.mouse_cursor = MouseCursor::Default;
+        self.seen_interactive_ids.clear();
+        // A fresh left-button press releases keyboard focus unless a
+        // keyboard-consuming widget (text input, slider) claims it
+        // during this frame. This makes clicks on buttons,
+        // checkboxes, window chrome/body, labels, and empty space
+        // all release a previously focused text field.
+        if input.is_mouse_pressed(MouseButton::Left) {
+            self.state.focused = None;
+        }
         self.elapsed_time += input.delta_time.max(0.0);
         self.frame_count += 1;
         self.input = input;
@@ -826,22 +848,76 @@ impl FoxGui {
         self.state.focused == Some(id)
     }
 
-    /// Interaction logic shared by all clickable widgets: hover,
-    /// press (becomes active + focused), and click (pressed then
-    /// released over the same widget).
+    /// Registers an interactive widget Id for this frame.
+    ///
+    /// Two interactive widgets (button, checkbox, slider, text
+    /// input, window) with the same Id in one frame would silently
+    /// share hover/active/focus and persistent state, so the second
+    /// registration panics with a message naming the label and the
+    /// ways to disambiguate (`##suffix`, `push_id`, `with_id_index`).
+    /// Non-interactive widgets (label, separator) do not register.
+    /// Widgets inside a collapsed window are not interactive this
+    /// frame and do not register either; their persistent state is
+    /// still retained (see `GuiState::mark_state_seen`).
+    pub(crate) fn register_interactive_id(&mut self, id: Id, label: &str) {
+        if self.is_suppressed() {
+            return;
+        }
+        assert!(
+            self.seen_interactive_ids.insert(id),
+            "FoxGui: duplicate widget id for label {label:?} (id {:#x}) in the same frame; \
+             interactive widgets must have distinct identities — use a ##unique suffix \
+             (e.g. \"Save##first\"), push_id/with_id scopes, or with_id_index for list items",
+            id.0
+        );
+    }
+
+    /// Interaction logic shared by clickable widgets that do not
+    /// consume the keyboard (button, checkbox, window chrome):
+    /// hover, press (becomes active), and click (pressed then
+    /// released over the same widget). Pressing one releases any
+    /// keyboard focus held by a text input or slider.
     pub(crate) fn interact(&mut self, id: Id, rect: Rect) -> Response {
-        self.interact_in_window(id, rect, self.window_stack.last().map(|frame| frame.id))
+        self.interact_inner(
+            id,
+            rect,
+            self.window_stack.last().map(|frame| frame.id),
+            false,
+        )
+    }
+
+    /// Like [`FoxGui::interact`], for keyboard-consuming widgets
+    /// (text input, slider): pressing one also takes keyboard focus.
+    pub(crate) fn interact_keyboard(&mut self, id: Id, rect: Rect) -> Response {
+        self.interact_inner(
+            id,
+            rect,
+            self.window_stack.last().map(|frame| frame.id),
+            true,
+        )
     }
 
     /// Like [`FoxGui::interact`], but the owning window is given
-    /// explicitly. Used by a window's title bar, which interacts
+    /// explicitly. Used by a window's chrome, which interacts
     /// before its window enters the window stack.
     pub(crate) fn interact_in_window(&mut self, id: Id, rect: Rect, owner: Option<Id>) -> Response {
+        self.interact_inner(id, rect, owner, false)
+    }
+
+    fn interact_inner(
+        &mut self,
+        id: Id,
+        rect: Rect,
+        owner: Option<Id>,
+        takes_keyboard_focus: bool,
+    ) -> Response {
         if self.is_suppressed() {
             // Inside a collapsed window: no hover, no click, no
-            // focus, and not recorded as seen — so stale
-            // active/focus is cleaned up at the end of the frame
-            // (K1).
+            // focus, and not recorded as interactively seen — so
+            // stale active/focus is cleaned up at the end of the
+            // frame. Persistent state is still retained for as long
+            // as the widget keeps being built while suppressed.
+            self.state.mark_state_seen(id, self.frame_count);
             return Response::new(id, rect);
         }
         self.state.mark_seen(id, self.frame_count);
@@ -870,7 +946,9 @@ impl FoxGui {
         if hovered && self.input.is_mouse_pressed(MouseButton::Left) && self.state.active.is_none()
         {
             self.state.active = Some(id);
-            self.state.focused = Some(id);
+            // Only keyboard-consuming widgets take keyboard focus;
+            // pressing anything else releases it.
+            self.state.focused = takes_keyboard_focus.then_some(id);
         }
 
         if self.state.active == Some(id) {
@@ -885,7 +963,9 @@ impl FoxGui {
             }
         }
 
-        response.set_focused(self.state.focused == Some(id));
+        // `focused` means keyboard focus, which only
+        // keyboard-consuming widgets can hold.
+        response.set_focused(takes_keyboard_focus && self.state.focused == Some(id));
         response
     }
 }

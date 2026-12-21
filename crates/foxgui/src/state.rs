@@ -14,9 +14,11 @@
 //! that disappears while pressed/focused) must not leave interaction stuck
 //! forever. Per-widget persistent state (window position/scroll, text
 //! cursor) is retained for [`STATE_RETENTION_FRAMES`] frames after it was
-//! last seen, so a briefly hidden window remembers its position, then
-//! cleared so dynamic labels do not leak memory over the
-//! application's lifetime.
+//! last built (`state_seen`), then cleared so dynamic labels do not leak
+//! memory over the application's lifetime. The two records differ for
+//! suppressed content (inside a collapsed window): it keeps being built,
+//! so its persistent state is retained, but it is not interactive, so it
+//! must not keep `active`/`focused` alive.
 
 use std::collections::HashMap;
 
@@ -160,14 +162,29 @@ pub(crate) struct GuiState {
     /// The slider whose drag started on the track (not its label).
     /// Only this slider's value follows the mouse.
     pub slider_drag_id: Option<Id>,
-    /// Last frame each interactive widget was seen.
+    /// Last frame each interactive widget was seen interactively.
     pub last_seen: HashMap<Id, u64>,
+    /// Last frame each widget/window was built (including while
+    /// suppressed inside a collapsed window, and including
+    /// programmatic window state). Basis for persistent-state
+    /// retention only; never keeps `active`/`focused` alive.
+    pub state_seen: HashMap<Id, u64>,
 }
 
 impl GuiState {
-    /// Record that widget `id` was seen on frame `frame`.
+    /// Record that widget `id` was seen interactively on frame
+    /// `frame` (also refreshes persistent-state retention).
     pub fn mark_seen(&mut self, id: Id, frame: u64) {
         self.last_seen.insert(id, frame);
+        self.state_seen.insert(id, frame);
+    }
+
+    /// Record that widget/window `id` was built on frame `frame`
+    /// without being interactive (suppressed inside a collapsed
+    /// window, or programmatic window state). Refreshes
+    /// persistent-state retention only.
+    pub fn mark_state_seen(&mut self, id: Id, frame: u64) {
+        self.state_seen.insert(id, frame);
     }
 
     fn seen_in(&self, id: Id, frame: u64) -> bool {
@@ -195,15 +212,17 @@ impl GuiState {
             }
         }
 
-        let last_seen = &self.last_seen;
+        let state_seen = &self.state_seen;
         let retained = |id: &Id| {
-            last_seen
+            state_seen
                 .get(id)
                 .is_some_and(|seen| frame.saturating_sub(*seen) <= STATE_RETENTION_FRAMES)
         };
         self.windows.retain(|id, _| retained(id));
         self.text_edits.retain(|id, _| retained(id));
         self.last_seen
+            .retain(|_, seen| frame.saturating_sub(*seen) <= STATE_RETENTION_FRAMES);
+        self.state_seen
             .retain(|_, seen| frame.saturating_sub(*seen) <= STATE_RETENTION_FRAMES);
     }
 }
@@ -244,6 +263,35 @@ mod tests {
         state.end_frame_cleanup(7);
         assert_eq!(state.active, Some(button));
         assert_eq!(state.focused, Some(button));
+    }
+
+    #[test]
+    fn suppressed_state_retained_but_focus_not_kept() {
+        let mut state = GuiState::default();
+        let field = id("field");
+        state.focused = Some(field);
+        state.text_edits.insert(
+            field,
+            TextEditState {
+                cursor: 2,
+                anchor: 2,
+            },
+        );
+        state.mark_seen(field, 1);
+
+        // Built while suppressed for longer than the retention
+        // period: persistent state survives, keyboard focus does not.
+        for frame in 2..=(2 + STATE_RETENTION_FRAMES + 10) {
+            state.mark_state_seen(field, frame);
+            state.end_frame_cleanup(frame);
+        }
+        assert_eq!(state.focused, None);
+        assert!(state.text_edits.contains_key(&field));
+
+        // Once it stops being built at all, retention expires.
+        let last = 2 + STATE_RETENTION_FRAMES + 10;
+        state.end_frame_cleanup(last + STATE_RETENTION_FRAMES + 1);
+        assert!(!state.text_edits.contains_key(&field));
     }
 
     #[test]

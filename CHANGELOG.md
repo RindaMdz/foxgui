@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Duplicate interactive Ids are now detected**: building two
+  interactive widgets (button, checkbox, slider, text input,
+  window) with the same Id in one frame panics with a message
+  naming the label and how to disambiguate (`##unique` suffix,
+  `push_id`/`with_id` scopes, `with_id_index`), instead of the
+  two widgets silently sharing hover/active/focus and persistent
+  state. The same label in different scopes remains fine, and
+  non-interactive widgets (label, separator) may repeat freely.
+- **Keyboard focus belongs to keyboard consumers only**: only
+  `text_input` and `slider`/`slider_int` take keyboard focus.
+  Clicking a button, checkbox, window title bar or body, a label,
+  or empty space releases any previous text/slider focus, so
+  `wants_keyboard_input()` no longer stays `true` after clicking
+  around the GUI. `Response::focused` is now always `false` for
+  non-keyboard widgets.
+- **Suppressed and programmatic window state is retained**:
+  `set_window_collapsed` before a window first appears is no
+  longer forgotten after an empty frame, and windows/widgets
+  inside a collapsed window keep their position, scroll, collapse
+  state, and text cursor for as long as they keep being built,
+  while active/keyboard focus is still cleared when content
+  becomes suppressed. State that stops being built entirely is
+  still collected after the retention period.
+
 ### Added
 
 - **Text selection in `text_input`**: Shift+arrows and

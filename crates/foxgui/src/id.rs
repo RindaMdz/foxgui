@@ -15,6 +15,19 @@
 //! - Two widgets labeled `"Simpan##a"` and `"Simpan##b"` look the same
 //!   but have different Ids.
 //! - `"##hanya_id"` displays no text at all.
+//!
+//! ## Duplicate Ids
+//!
+//! Two interactive widgets (button, checkbox, slider, text input,
+//! window) with the same Id in one frame would silently share
+//! hover/active/focus and persistent state, so building the second
+//! one panics with a message naming the label. Give each widget a
+//! distinct identity with a `##unique` suffix, an ID scope
+//! ([`crate::FoxGui::push_id`]/[`crate::FoxGui::with_id`]), or
+//! [`crate::FoxGui::with_id_index`] for list items. The same label
+//! in different scopes (for example in two differently titled
+//! windows) has different Ids and is fine. Non-interactive widgets
+//! (label, separator) may repeat freely.
 
 /// A widget's stable identity. Compared by equality only;
 /// its raw value has no meaning to users.
