@@ -739,6 +739,9 @@ impl WindowState {
             config.clear_color,
         );
         self.queue.present(frame);
+        // Hand the draw-list buffer back so the next frame reuses its
+        // capacity instead of allocating a fresh one.
+        self.gui.recycle_draw_data(draw_data);
         self.frames_drawn += 1;
         if reconfigure_after {
             self.surface.configure(&self.device, &self.surface_config);

@@ -55,6 +55,9 @@ struct SliderInteraction {
     rect: Rect,
     /// Track rect only.
     track: Rect,
+    /// Measured label size, reused when drawing so the label is
+    /// not measured twice per frame.
+    label_size: Vec2,
     /// Track fraction `0.0..=1.0` from the mouse position, if the user is
     /// dragging or has just clicked the track.
     dragged_fraction: Option<f64>,
@@ -144,7 +147,7 @@ impl FoxGui {
             0.0
         };
         let value_text = format!("{value:.2}");
-        self.draw_slider(label, &interaction, fraction, &value_text);
+        self.draw_slider(label, &interaction, fraction, value_text);
         response
     }
 
@@ -204,7 +207,7 @@ impl FoxGui {
             0.0
         };
         let value_text = value.to_string();
-        self.draw_slider(label, &interaction, fraction, &value_text);
+        self.draw_slider(label, &interaction, fraction, value_text);
         response
     }
 
@@ -274,6 +277,7 @@ impl FoxGui {
             response,
             rect,
             track,
+            label_size: text_size,
             dragged_fraction,
             key_direction,
         }
@@ -287,10 +291,10 @@ impl FoxGui {
         label: &str,
         interaction: &SliderInteraction,
         fraction: f64,
-        value_text: &str,
+        value_text: String,
     ) {
         let (display, _) = split_label(label);
-        let text_size = self.measure_text(display);
+        let text_size = interaction.label_size;
         let spacing = self.style().item_spacing.x;
         let rect = interaction.rect;
         let track = interaction.track;
@@ -331,26 +335,30 @@ impl FoxGui {
             color: colors.accent,
         });
 
-        let value_size = self.measure_text(value_text);
+        // The formatted value string is moved into the draw
+        // command as-is; formatting it again (or copying it)
+        // would allocate a second time per frame. This code only
+        // runs when the slider is visible, so the string is
+        // never built for suppressed content.
+        let value_size = self.measure_text(&value_text);
         self.draw(DrawCommand::Text {
             pos: Vec2::new(
                 track.min.x + (track.width() - value_size.x) * 0.5,
                 track.min.y + (track.height() - value_size.y) * 0.5,
             ),
-            text: value_text.to_string(),
+            text: value_text,
             color: colors.text,
             font_size: self.style().font_size,
         });
         if !display.is_empty() {
-            self.draw(DrawCommand::Text {
-                pos: Vec2::new(
+            self.draw_text(
+                Vec2::new(
                     rect.min.x + track.width() + spacing,
                     rect.min.y + (rect.height() - text_size.y) * 0.5,
                 ),
-                text: display.to_string(),
-                color: colors.text,
-                font_size: self.style().font_size,
-            });
+                display,
+                colors.text,
+            );
         }
     }
 }

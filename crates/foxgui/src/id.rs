@@ -69,6 +69,43 @@ impl Id {
     }
 }
 
+/// Identity hasher for maps/sets keyed by [`Id`]: an `Id` is
+/// already an FNV-1a hash of its label and scope, so hashing it
+/// again with the default SipHash would only burn cycles per
+/// widget per frame. Ids come from application-supplied labels,
+/// not from untrusted network input, so hash-flooding resistance
+/// is not needed here.
+#[derive(Default)]
+pub(crate) struct IdHasher(u64);
+
+impl std::hash::Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        // Fallback for non-`u64` writes (the derived `Hash` for
+        // `Id` only calls `write_u64`): fold bytes in with the
+        // same FNV-1a step used to derive Ids.
+        let mut hash = if self.0 == 0 { Id::ROOT.0 } else { self.0 };
+        for &byte in bytes {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        self.0 = hash;
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value;
+    }
+}
+
+/// `HashMap` keyed by [`Id`] with the identity hasher.
+pub(crate) type IdMap<V> =
+    std::collections::HashMap<Id, V, std::hash::BuildHasherDefault<IdHasher>>;
+/// `HashSet` of [`Id`]s with the identity hasher.
+pub(crate) type IdSet = std::collections::HashSet<Id, std::hash::BuildHasherDefault<IdHasher>>;
+
 /// 64-bit FNV-1a hash: simple, deterministic, dependency-free.
 /// Good enough for widget identity; not for cryptographic purposes.
 fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {

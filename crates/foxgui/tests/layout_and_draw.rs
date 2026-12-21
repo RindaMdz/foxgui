@@ -163,3 +163,27 @@ fn custom_widget_via_trait() {
     let draw_data = gui.end_frame();
     assert!(!draw_data.is_empty());
 }
+
+#[test]
+fn recycled_draw_data_reuses_buffer_capacity() {
+    let mut gui = FoxGui::new();
+    let build = |gui: &mut FoxGui| {
+        gui.begin_frame(Input::default());
+        gui.window("Demo").show(|gui| {
+            gui.label("Hello");
+            gui.button("Save");
+            gui.button("Cancel");
+        });
+        gui.end_frame()
+    };
+    let first = build(&mut gui);
+    let first_len = first.len();
+    assert!(first_len > 0);
+    gui.recycle_draw_data(first);
+    let second = build(&mut gui);
+    assert_eq!(second.len(), first_len);
+    assert!(
+        second.draw_list.capacity() >= first_len,
+        "recycled buffer should keep its capacity"
+    );
+}

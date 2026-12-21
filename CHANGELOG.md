@@ -171,6 +171,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Hot-path performance**: text hit-testing (click/drag in a
+  `text_input`) now binary-searches grapheme boundaries instead of
+  measuring every prefix — a click in a 504-character field takes
+  ~15 measurer calls instead of ~509, with identical cursor
+  placement. Grapheme boundary iteration no longer allocates, and
+  an idle focused 1,000-character field allocates 3 times per frame
+  instead of 44. A typical UI frame allocates 13 times instead of
+  27 (12 with the new `FoxGui::recycle_draw_data`, which backends
+  can use to return the draw-list buffer for reuse; the wgpu
+  backend does). Suppressed content no longer allocates strings.
+  In the wgpu backend, vertex serialization performs no per-vertex
+  allocations (649 → 0 for one bordered rounded rect), all segments
+  are recorded into one command encoder with one `queue.submit`
+  per frame, the vertex buffer is persistent and only grows, and
+  shaped text is cached (bounded) so unchanged text is not
+  re-shaped every frame. Window titles are borrowed instead of
+  copied per frame, so a `WindowBuilder` can no longer outlive the
+  title string it was created from.
 - **Skipped frames no longer consume input**: the runner acquires
   the surface texture before running the UI frame. When a frame
   cannot be presented (occluded/minimized window, surface timeout,

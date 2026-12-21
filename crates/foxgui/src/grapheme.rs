@@ -12,59 +12,107 @@
 //! segmentation ever becomes necessary, this module is the single
 //! place to replace.
 
-/// Returns the byte indices of all grapheme-cluster boundaries in
-/// `text`, including `0` and `text.len()`.
-pub(crate) fn boundaries(text: &str) -> Vec<usize> {
-    let mut result = vec![0];
-    let mut prev: Option<char> = None;
-    let mut regional_run = 0usize;
-    for (index, ch) in text.char_indices() {
-        if let Some(prev_ch) = prev {
-            if is_break(prev_ch, ch, regional_run) {
-                result.push(index);
+/// Iterator over the byte indices of all grapheme-cluster
+/// boundaries in a string, including `0` and `text.len()`.
+///
+/// Scanning is lazy and allocation-free: each step walks chars
+/// only as far as the next boundary, so callers that stop early
+/// (prev/next/snap) never pay for the rest of a long string.
+pub(crate) struct Boundaries<'a> {
+    chars: std::str::CharIndices<'a>,
+    text_len: usize,
+    prev: Option<char>,
+    /// Consecutive regional indicators ending at `prev`.
+    regional_run: usize,
+    started: bool,
+    finished: bool,
+}
+
+/// The grapheme-cluster boundaries of `text`, in increasing
+/// order. See [`Boundaries`].
+pub(crate) fn boundaries(text: &str) -> Boundaries<'_> {
+    Boundaries {
+        chars: text.char_indices(),
+        text_len: text.len(),
+        prev: None,
+        regional_run: 0,
+        started: false,
+        finished: false,
+    }
+}
+
+/// Fills `out` with the boundaries of `text`, reusing its
+/// capacity. For callers that need random access (binary search)
+/// without allocating on every call.
+pub(crate) fn boundaries_into(text: &str, out: &mut Vec<usize>) {
+    out.clear();
+    out.extend(boundaries(text));
+}
+
+impl Iterator for Boundaries<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        if self.finished {
+            return None;
+        }
+        if !self.started {
+            self.started = true;
+            return Some(0);
+        }
+        for (index, ch) in &mut self.chars {
+            let brk = self
+                .prev
+                .is_some_and(|prev| is_break(prev, ch, self.regional_run));
+            if is_regional_indicator(ch) {
+                self.regional_run += 1;
+            } else {
+                self.regional_run = 0;
+            }
+            self.prev = Some(ch);
+            if brk {
+                return Some(index);
             }
         }
-        if is_regional_indicator(ch) {
-            regional_run += 1;
-        } else {
-            regional_run = 0;
-        }
-        prev = Some(ch);
+        self.finished = true;
+        // The final boundary; empty text already yielded its only
+        // boundary (`0`) above.
+        (self.text_len > 0).then_some(self.text_len)
     }
-    if !text.is_empty() {
-        result.push(text.len());
-    }
-    result
 }
 
 /// The boundary strictly before `index` (0 if there is none).
 /// `index` is first snapped down to a char boundary.
 pub(crate) fn prev_boundary(text: &str, index: usize) -> usize {
     let index = clamp_char_boundary(text, index.min(text.len()));
-    boundaries(text)
-        .into_iter()
-        .rfind(|&b| b < index)
-        .unwrap_or(0)
+    let mut prev = 0;
+    for boundary in boundaries(text) {
+        if boundary >= index {
+            break;
+        }
+        prev = boundary;
+    }
+    prev
 }
 
 /// The boundary strictly after `index` (`text.len()` if none).
 pub(crate) fn next_boundary(text: &str, index: usize) -> usize {
     let index = clamp_char_boundary(text, index.min(text.len()));
-    boundaries(text)
-        .into_iter()
-        .find(|&b| b > index)
-        .unwrap_or(text.len())
+    boundaries(text).find(|&b| b > index).unwrap_or(text.len())
 }
 
 /// Snaps `index` to the nearest cluster boundary (ties go left),
 /// never landing inside a cluster.
 pub(crate) fn snap_to_boundary(text: &str, index: usize) -> usize {
     let index = clamp_char_boundary(text, index.min(text.len()));
-    let bounds = boundaries(text);
     let mut best: usize = 0;
-    for b in bounds {
-        if b.abs_diff(index) < best.abs_diff(index) {
-            best = b;
+    for boundary in boundaries(text) {
+        if boundary.abs_diff(index) < best.abs_diff(index) {
+            best = boundary;
+        }
+        // Boundaries only move away from `index` past this point.
+        if boundary > index {
+            break;
         }
     }
     best
@@ -258,16 +306,25 @@ mod tests {
     use super::*;
 
     fn clusters(text: &str) -> Vec<&str> {
-        boundaries(text)
-            .windows(2)
-            .map(|w| &text[w[0]..w[1]])
-            .collect()
+        let bounds: Vec<usize> = boundaries(text).collect();
+        bounds.windows(2).map(|w| &text[w[0]..w[1]]).collect()
     }
 
     #[test]
     fn empty_and_ascii() {
-        assert_eq!(boundaries(""), vec![0]);
+        assert_eq!(boundaries("").collect::<Vec<_>>(), vec![0]);
+        assert_eq!(boundaries("abc").collect::<Vec<_>>(), vec![0, 1, 2, 3]);
         assert_eq!(clusters("abc"), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn boundaries_into_reuses_and_matches_iterator() {
+        let text = "a🇮🇩e\u{301}b";
+        let mut out = vec![usize::MAX; 3];
+        boundaries_into(text, &mut out);
+        assert_eq!(out, boundaries(text).collect::<Vec<_>>());
+        boundaries_into("", &mut out);
+        assert_eq!(out, vec![0]);
     }
 
     #[test]

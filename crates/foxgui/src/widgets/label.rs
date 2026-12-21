@@ -1,7 +1,6 @@
 //! The static text widget.
 
 use crate::context::FoxGui;
-use crate::draw::DrawCommand;
 use crate::id::split_label;
 use crate::response::Response;
 use crate::widget::Widget;
@@ -46,12 +45,7 @@ impl FoxGui {
         response.set_hovered(hovered);
 
         if !display.is_empty() {
-            self.draw(DrawCommand::Text {
-                pos: rect.min,
-                text: display.to_string(),
-                color: self.style().colors.text,
-                font_size: self.style().font_size,
-            });
+            self.draw_text(rect.min, display, self.style().colors.text);
         }
         response
     }

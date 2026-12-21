@@ -71,23 +71,130 @@ impl Segment {
     }
 }
 
-/// Converts `DrawData` into ready-to-draw segments.
+/// Reusable scratch storage for [`build_segments_into`].
+///
+/// Holds the segments of the most recent frame plus pools of the
+/// emptied per-segment vectors (`Vec<Vertex>`, `Vec<TextItem>`, and
+/// the text `String`s inside them) and the clip stack, so a renderer
+/// that tessellates every frame reuses the same allocations instead
+/// of allocating fresh vectors per command and per segment. In
+/// steady state (same UI shape as the previous frame)
+/// `build_segments_into` performs no heap allocation at all; the
+/// pools only grow when a frame needs more segments, vertices, or
+/// longer texts than any previous frame.
+#[derive(Debug, Default)]
+pub struct SegmentScratch {
+    segments: Vec<Segment>,
+    spare_vertices: Vec<Vec<Vertex>>,
+    spare_items: Vec<Vec<TextItem>>,
+    spare_texts: Vec<String>,
+    clip_stack: Vec<[f32; 4]>,
+}
+
+impl SegmentScratch {
+    /// Empty scratch; allocations grow on first use and are then reused.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Segments built by the most recent [`build_segments_into`] call.
+    pub fn segments(&self) -> &[Segment] {
+        &self.segments
+    }
+
+    /// Moves the previous frame's segment vectors into the spare
+    /// pools (cleared, capacity kept) so this frame can refill them.
+    fn recycle(&mut self) {
+        // Reverse order: the pools are stacks, so popping hands the
+        // vectors back in the segments' original order and a large
+        // segment gets its large vector back next frame.
+        for segment in self.segments.drain(..).rev() {
+            match segment {
+                Segment::Shapes { mut vertices, .. } => {
+                    vertices.clear();
+                    self.spare_vertices.push(vertices);
+                }
+                Segment::Texts { mut items, .. } => {
+                    for item in items.drain(..) {
+                        let mut text = item.text;
+                        text.clear();
+                        self.spare_texts.push(text);
+                    }
+                    self.spare_items.push(items);
+                }
+            }
+        }
+        self.clip_stack.clear();
+    }
+
+    /// The vertex vector to append shape triangles for `clip` to:
+    /// the last segment's, when it is a shapes segment with the same
+    /// clip (consecutive same-clip shapes merge into one segment);
+    /// otherwise a fresh segment backed by a recycled vector.
+    fn shapes_out(&mut self, clip: [f32; 4]) -> &mut Vec<Vertex> {
+        let merge = matches!(
+            self.segments.last(),
+            Some(Segment::Shapes { clip: last, .. }) if *last == clip
+        );
+        if !merge {
+            let vertices = self.spare_vertices.pop().unwrap_or_default();
+            self.segments.push(Segment::Shapes { clip, vertices });
+        }
+        match self.segments.last_mut() {
+            Some(Segment::Shapes { vertices, .. }) => vertices,
+            _ => unreachable!("just pushed or matched a shapes segment"),
+        }
+    }
+
+    /// Appends one text item, merging into the last segment when it
+    /// is a texts segment with the same clip. The item's string
+    /// reuses a recycled allocation when one is available.
+    fn push_text(&mut self, clip: [f32; 4], pos: [f32; 2], text: &str, color: Color, size: f32) {
+        let mut owned = self.spare_texts.pop().unwrap_or_default();
+        owned.push_str(text);
+        let item = TextItem {
+            pos,
+            text: owned,
+            color,
+            font_size_px: size,
+            clip,
+        };
+        if let Some(Segment::Texts { clip: last, items }) = self.segments.last_mut() {
+            if *last == clip {
+                items.push(item);
+                return;
+            }
+        }
+        let mut items = self.spare_items.pop().unwrap_or_default();
+        items.push(item);
+        self.segments.push(Segment::Texts { clip, items });
+    }
+}
+
+/// Converts `DrawData` into ready-to-draw segments, reusing the
+/// allocations in `scratch` (see [`SegmentScratch`]). The result is
+/// available as `scratch.segments()` and is geometrically identical
+/// to [`build_segments`]; tessellation stays a pure function of the
+/// draw data — the scratch only recycles buffers.
 ///
 /// `target_is_srgb` determines the shape-vertex color space (contract
 /// item 3): `true` → linear values for `*Srgb` targets, `false` →
 /// sRGB values as-is. Text color is always handed over as sRGB
 /// bytes; the text renderer (glyphon) converts it itself based on the
 /// same atlas/target format.
-pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment> {
+pub fn build_segments_into(
+    draw_data: &DrawData,
+    target_is_srgb: bool,
+    scratch: &mut SegmentScratch,
+) {
+    scratch.recycle();
     let scale = draw_data.pixels_per_point;
-    let initial_clip = [
+    scratch.clip_stack.push([
         0.0,
         0.0,
         draw_data.window_size.x * scale,
         draw_data.window_size.y * scale,
-    ];
-    let mut clip_stack: Vec<[f32; 4]> = vec![initial_clip];
-    let mut segments: Vec<Segment> = Vec::new();
+    ]);
 
     let color = |c: Color| {
         if target_is_srgb {
@@ -98,7 +205,10 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
     };
 
     for command in draw_data.commands() {
-        let clip = *clip_stack.last().expect("initial clip always exists");
+        let clip = *scratch
+            .clip_stack
+            .last()
+            .expect("initial clip always exists");
         match command {
             DrawCommand::Rect {
                 rect,
@@ -107,9 +217,12 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
                 border_width,
                 border_color,
             } => {
-                let mut vertices = Vec::new();
+                // Tessellate straight into the target segment. An
+                // invalid rect appends nothing; the possibly empty
+                // segment is dropped after the loop.
+                let out = scratch.shapes_out(clip);
                 tessellate_rect(
-                    &mut vertices,
+                    out,
                     *rect,
                     *rounding,
                     *border_width,
@@ -117,16 +230,14 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
                     color(*border_color),
                     scale,
                 );
-                push_shapes(&mut segments, clip, vertices);
             }
             DrawCommand::Circle {
                 center,
                 radius,
                 color: fill,
             } => {
-                let mut vertices = Vec::new();
-                tessellate_circle(&mut vertices, *center, *radius, color(*fill), scale);
-                push_shapes(&mut segments, clip, vertices);
+                let out = scratch.shapes_out(clip);
+                tessellate_circle(out, *center, *radius, color(*fill), scale);
             }
             DrawCommand::Line {
                 from,
@@ -134,9 +245,8 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
                 color: stroke,
                 width,
             } => {
-                let mut vertices = Vec::new();
-                tessellate_line(&mut vertices, *from, *to, *width, color(*stroke), scale);
-                push_shapes(&mut segments, clip, vertices);
+                let out = scratch.shapes_out(clip);
+                tessellate_line(out, *from, *to, *width, color(*stroke), scale);
             }
             DrawCommand::Text {
                 pos,
@@ -147,22 +257,21 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
                 if text.is_empty() || !font_size.is_finite() || *font_size <= 0.0 {
                     continue;
                 }
-                let item = TextItem {
-                    pos: [pos.x * scale, pos.y * scale],
-                    text: text.clone(),
-                    color: *text_color,
-                    font_size_px: font_size * scale,
+                scratch.push_text(
                     clip,
-                };
-                push_text(&mut segments, clip, item);
+                    [pos.x * scale, pos.y * scale],
+                    text,
+                    *text_color,
+                    font_size * scale,
+                );
             }
             DrawCommand::PushClip { rect } => {
                 // The rect from the core is already the effective clip (contract item 5):
                 // replace as-is, without additional intersection.
-                clip_stack.push(rect_to_clip(*rect, scale));
+                scratch.clip_stack.push(rect_to_clip(*rect, scale));
             }
-            DrawCommand::PopClip if clip_stack.len() > 1 => {
-                clip_stack.pop();
+            DrawCommand::PopClip if scratch.clip_stack.len() > 1 => {
+                scratch.clip_stack.pop();
             }
             DrawCommand::PopClip => {}
             // DrawCommand is #[non_exhaustive]: ignore commands this
@@ -170,7 +279,34 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
             _ => {}
         }
     }
-    segments
+    // Drop shapes segments that received no vertices (invalid
+    // commands), recycling their vectors. `retain` would drop the
+    // vectors instead of returning them to the pool.
+    let mut index = 0;
+    while index < scratch.segments.len() {
+        let empty = matches!(
+            &scratch.segments[index],
+            Segment::Shapes { vertices, .. } if vertices.is_empty()
+        );
+        if empty {
+            if let Segment::Shapes { vertices, .. } = scratch.segments.remove(index) {
+                scratch.spare_vertices.push(vertices);
+            }
+        } else {
+            index += 1;
+        }
+    }
+}
+
+/// Converts `DrawData` into ready-to-draw segments with fresh
+/// allocations. Convenience wrapper over [`build_segments_into`]
+/// for tests; the per-frame renderer reuses a [`SegmentScratch`]
+/// instead.
+#[cfg(test)]
+pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment> {
+    let mut scratch = SegmentScratch::new();
+    build_segments_into(draw_data, target_is_srgb, &mut scratch);
+    scratch.segments
 }
 
 fn rect_to_clip(rect: Rect, scale: f32) -> [f32; 4] {
@@ -183,48 +319,16 @@ fn rect_to_clip(rect: Rect, scale: f32) -> [f32; 4] {
     ]
 }
 
-fn push_shapes(segments: &mut Vec<Segment>, clip: [f32; 4], vertices: Vec<Vertex>) {
-    if vertices.is_empty() {
-        return;
-    }
-    if let Some(Segment::Shapes {
-        clip: last_clip,
-        vertices: last,
-    }) = segments.last_mut()
-    {
-        if *last_clip == clip {
-            last.extend(vertices);
-            return;
-        }
-    }
-    segments.push(Segment::Shapes { clip, vertices });
-}
-
-fn push_text(segments: &mut Vec<Segment>, clip: [f32; 4], item: TextItem) {
-    if let Some(Segment::Texts {
-        clip: last_clip,
-        items,
-    }) = segments.last_mut()
-    {
-        if *last_clip == clip {
-            items.push(item);
-            return;
-        }
-    }
-    segments.push(Segment::Texts {
-        clip,
-        items: vec![item],
-    });
-}
-
 /// Number of segments per rounded corner. Smooth enough for typical UI
 /// radii without bloating the vertex count.
 const CORNER_SEGMENTS: usize = 8;
 
 /// Perimeter points of a rounded rect (clockwise from top-left),
 /// in logical coordinates. Always `4 * (CORNER_SEGMENTS + 1)` points so
-/// the border ring can pair outer/inner points one-to-one.
-fn rounded_rect_outline(rect: Rect, rounding: f32) -> Vec<Vec2> {
+/// the border ring can pair outer/inner points one-to-one. Returned
+/// as a fixed-size array: tessellating a rect allocates nothing for
+/// its outline.
+fn rounded_rect_outline(rect: Rect, rounding: f32) -> [Vec2; 4 * (CORNER_SEGMENTS + 1)] {
     let r = sanitize_rounding(rounding, rect);
     let min = rect.min;
     let max = rect.max();
@@ -236,14 +340,13 @@ fn rounded_rect_outline(rect: Rect, rounding: f32) -> Vec<Vec2> {
         (Vec2::new(min.x + r, max.y - r), 90.0),
         (Vec2::new(min.x + r, min.y + r), 180.0),
     ];
-    let mut points = Vec::with_capacity(4 * (CORNER_SEGMENTS + 1));
+    let mut points = [Vec2::ZERO; 4 * (CORNER_SEGMENTS + 1)];
+    let mut index = 0;
     for (center, start_deg) in corners {
         for i in 0..=CORNER_SEGMENTS {
             let angle = (start_deg + 90.0 * i as f32 / CORNER_SEGMENTS as f32).to_radians();
-            points.push(Vec2::new(
-                center.x + r * angle.cos(),
-                center.y + r * angle.sin(),
-            ));
+            points[index] = Vec2::new(center.x + r * angle.cos(), center.y + r * angle.sin());
+            index += 1;
         }
     }
     points
@@ -514,6 +617,82 @@ mod tests {
             assert!(v.pos[0] >= 10.0 && v.pos[0] <= 30.0);
             assert!(v.pos[1] >= 8.0 && v.pos[1] <= 12.0);
         }
+    }
+
+    #[test]
+    fn bordered_rect_has_324_vertices() {
+        // 36 outline points: fill fan 36*3 + border ring 36*6.
+        // This is the vertex count behind the renderer's
+        // serialization-allocation measurements.
+        let segments = build_segments(&draw_data(vec![rect_command()], 1.0), false);
+        let Segment::Shapes { vertices, .. } = &segments[0] else {
+            panic!("expected a shapes segment");
+        };
+        assert_eq!(vertices.len(), 324);
+    }
+
+    #[test]
+    fn scratch_reuse_is_identical_and_keeps_capacity() {
+        let commands = || {
+            vec![
+                rect_command(),
+                DrawCommand::Text {
+                    pos: Vec2::new(5.0, 5.0),
+                    text: "label".to_string(),
+                    color: Color::WHITE,
+                    font_size: 16.0,
+                },
+                DrawCommand::PushClip {
+                    rect: Rect::from_xywh(0.0, 0.0, 50.0, 50.0),
+                },
+                DrawCommand::Circle {
+                    center: Vec2::new(20.0, 20.0),
+                    radius: 6.0,
+                    color: Color::WHITE,
+                },
+                DrawCommand::PopClip,
+                DrawCommand::Line {
+                    from: Vec2::new(0.0, 0.0),
+                    to: Vec2::new(30.0, 10.0),
+                    color: Color::WHITE,
+                    width: 2.0,
+                },
+            ]
+        };
+        let data = draw_data(commands(), 2.0);
+        let fresh = build_segments(&data, true);
+
+        let mut scratch = SegmentScratch::new();
+        build_segments_into(&data, true, &mut scratch);
+        assert_eq!(scratch.segments(), fresh.as_slice());
+        let capacities: Vec<usize> = scratch
+            .segments()
+            .iter()
+            .map(|segment| match segment {
+                Segment::Shapes { vertices, .. } => vertices.capacity(),
+                Segment::Texts { items, .. } => items.capacity(),
+            })
+            .collect();
+        let segment_capacity = scratch.segments.capacity();
+
+        // Second frame with the same shape: identical geometry and
+        // no vector had to grow — the allocations were recycled.
+        build_segments_into(&data, true, &mut scratch);
+        assert_eq!(scratch.segments(), fresh.as_slice());
+        assert_eq!(scratch.segments.capacity(), segment_capacity);
+        for (segment, capacity) in scratch.segments().iter().zip(&capacities) {
+            let now = match segment {
+                Segment::Shapes { vertices, .. } => vertices.capacity(),
+                Segment::Texts { items, .. } => items.capacity(),
+            };
+            assert_eq!(now, *capacity);
+        }
+
+        // A different frame through the same scratch still matches a
+        // fresh build exactly (no stale vertices or texts leak).
+        let other = draw_data(vec![rect_command()], 1.0);
+        build_segments_into(&other, false, &mut scratch);
+        assert_eq!(scratch.segments(), build_segments(&other, false).as_slice());
     }
 
     #[test]

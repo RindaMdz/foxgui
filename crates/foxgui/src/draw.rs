@@ -185,6 +185,19 @@ impl DrawList {
         Self::default()
     }
 
+    /// An empty draw list with room for `capacity` commands
+    /// before it has to grow.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            commands: Vec::with_capacity(capacity),
+        }
+    }
+
+    /// How many commands the list can hold before growing.
+    pub fn capacity(&self) -> usize {
+        self.commands.capacity()
+    }
+
     /// Append one command to the end of the list.
     pub fn push(&mut self, command: DrawCommand) {
         self.commands.push(command);

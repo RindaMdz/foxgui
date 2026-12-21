@@ -20,10 +20,8 @@
 //! so its persistent state is retained, but it is not interactive, so it
 //! must not keep `active`/`focused` alive.
 
-use std::collections::HashMap;
-
 use crate::geometry::{Rect, Vec2};
-use crate::id::Id;
+use crate::id::{Id, IdMap};
 
 /// How many frames persistent widget/window state is retained after it
 /// was last seen, before being cleared in `end_frame`.
@@ -147,12 +145,12 @@ pub(crate) struct GuiState {
     /// The widget holding keyboard focus.
     pub focused: Option<Id>,
     /// Cursor + selection anchor per text input.
-    pub text_edits: HashMap<Id, TextEditState>,
+    pub text_edits: IdMap<TextEditState>,
     /// Last text-field press, for double-click word selection:
     /// (field id, elapsed time, mouse position).
     pub last_text_press: Option<(Id, f32, Vec2)>,
     /// Position and scroll per window.
-    pub windows: HashMap<Id, WindowState>,
+    pub windows: IdMap<WindowState>,
     /// Drag offset when a window title bar starts being dragged
     /// (mouse position relative to the window corner).
     pub window_drag_offset: Option<Vec2>,
@@ -170,12 +168,12 @@ pub(crate) struct GuiState {
     /// Only this slider's value follows the mouse.
     pub slider_drag_id: Option<Id>,
     /// Last frame each interactive widget was seen interactively.
-    pub last_seen: HashMap<Id, u64>,
+    pub last_seen: IdMap<u64>,
     /// Last frame each widget/window was built (including while
     /// suppressed inside a collapsed window, and including
     /// programmatic window state). Basis for persistent-state
     /// retention only; never keeps `active`/`focused` alive.
-    pub state_seen: HashMap<Id, u64>,
+    pub state_seen: IdMap<u64>,
 }
 
 impl GuiState {

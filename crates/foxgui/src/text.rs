@@ -26,6 +26,13 @@
 //!   pointed to by [`DrawCommand::Text::pos`](crate::DrawCommand::Text)
 //!   to the bottom edge of the line. The backend places the baseline inside
 //!   this box according to its font's ascent (see `docs/backend-contract.md`).
+//! - Prefix widths must be non-decreasing: measuring a longer
+//!   prefix of the same string must not return a smaller `x`
+//!   than a shorter prefix. The core binary-searches prefix
+//!   widths to map mouse clicks to cursor positions, and a
+//!   measurer that violates this can make clicks land on a
+//!   neighbouring cluster. Normal left-to-right font advances
+//!   (and the built-in approximation) satisfy this.
 //! - Text is a single line. The core does no wrapping, shaping,
 //!   or RTL layout; that is the responsibility of the measurer/backend
 //!   that installs it. A measurer that performs shaping must return the

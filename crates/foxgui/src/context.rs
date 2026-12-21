@@ -5,16 +5,14 @@
 //! There is no global state, so several instances can live side by
 //! side, for example for tests or separate UIs.
 
-use std::collections::HashSet;
-
 use crate::draw::{DrawCommand, DrawData, DrawList, MouseCursor};
 use crate::geometry::{Rect, Vec2};
-use crate::id::{split_label, Id};
-use crate::input::{Input, MouseButton};
+use crate::id::{split_label, Id, IdSet};
+use crate::input::{Input, Key, MouseButton};
 use crate::layout::{Direction, LayoutFrame};
 use crate::response::Response;
 use crate::state::{scrollbar_geom, GuiState, WindowFrame};
-use crate::style::Style;
+use crate::style::{Color, Style};
 use crate::text::{sanitize_font_size, sanitize_measured, ApproxTextMeasurer, TextMeasurer};
 
 /// The main FoxGui context.
@@ -42,6 +40,13 @@ pub struct FoxGui {
     text_measurer: Option<Box<dyn TextMeasurer + Send>>,
     input: Input,
     draw_list: DrawList,
+    /// Spare draw-list buffer handed back through
+    /// [`FoxGui::recycle_draw_data`]. Swapped in at `end_frame`
+    /// so its capacity is reused instead of regrown each frame.
+    recycled_draw_list: DrawList,
+    /// Reusable scratch for grapheme boundaries during text
+    /// hit-testing; capacity is retained across frames.
+    boundary_scratch: Vec<usize>,
     state: GuiState,
     id_stack: Vec<Id>,
     layout_stack: Vec<LayoutFrame>,
@@ -60,11 +65,25 @@ pub struct FoxGui {
     /// Rects of windows already started in the active frame, in draw
     /// order.
     current_windows: Vec<(Id, Rect)>,
+    /// Topmost previous-frame window under the mouse, computed
+    /// once in `begin_frame` (the mouse position and the previous
+    /// arrangement are both fixed for the frame) instead of being
+    /// rescanned for every widget in `mouse_reaches`.
+    top_window_under_mouse: Option<Id>,
+    /// Whether that topmost window has already been started (and
+    /// registered) in the active frame. Only ever flips to `true`
+    /// within a frame, as windows register.
+    top_window_started: bool,
+    /// Last `mouse_reaches` result for a window-owned widget:
+    /// `(owner, reachable)`. Consecutive widgets usually share an
+    /// owner, so this turns the previous-arrangement scan into a
+    /// single comparison in the common case. Reset each frame.
+    mouse_reach_cache: Option<(Id, bool)>,
     /// Interactive widget Ids already built in the active frame.
     /// A second interactive widget with the same Id in one frame is
     /// an application bug (the two would silently share state), so
     /// registering it panics; see `register_interactive_id`.
-    seen_interactive_ids: HashSet<Id>,
+    seen_interactive_ids: IdSet,
     frame_active: bool,
     frame_count: u64,
     elapsed_time: f32,
@@ -102,6 +121,8 @@ impl FoxGui {
             text_measurer: None,
             input: Input::default(),
             draw_list: DrawList::new(),
+            recycled_draw_list: DrawList::new(),
+            boundary_scratch: Vec::new(),
             state: GuiState::default(),
             id_stack: Vec::new(),
             layout_stack: Vec::new(),
@@ -110,7 +131,10 @@ impl FoxGui {
             mouse_cursor: MouseCursor::Default,
             prev_windows: Vec::new(),
             current_windows: Vec::new(),
-            seen_interactive_ids: HashSet::new(),
+            top_window_under_mouse: None,
+            top_window_started: false,
+            mouse_reach_cache: None,
+            seen_interactive_ids: IdSet::default(),
             frame_active: false,
             frame_count: 0,
             elapsed_time: 0.0,
@@ -248,6 +272,19 @@ impl FoxGui {
             .push(Rect::new(Vec2::ZERO, self.input.window_size));
         self.window_stack.clear();
         self.current_windows.clear();
+        // Occlusion gating is based on the previous frame's window
+        // arrangement and this frame's (now sanitized) mouse
+        // position; both are fixed until `end_frame`, so resolve
+        // the topmost window under the mouse once here.
+        let mouse = self.input.mouse_pos;
+        self.top_window_under_mouse = self
+            .prev_windows
+            .iter()
+            .rev()
+            .find(|(_, rect)| rect.contains(mouse))
+            .map(|(id, _)| *id);
+        self.top_window_started = false;
+        self.mouse_reach_cache = None;
         self.frame_active = true;
     }
 
@@ -287,7 +324,7 @@ impl FoxGui {
             self.id_stack.clear();
             self.clip_stack.clear();
             self.frame_active = false;
-            self.prev_windows = std::mem::take(&mut self.current_windows);
+            self.rotate_windows();
             self.state.end_frame_cleanup(self.frame_count);
             panic!(
                 "FoxGui: unbalanced push/pop at end_frame                  (id/layout/clip stack depths {depths:?}, expected (1, 1, 1));                  balance every push_id with pop_id and every                  begin_horizontal/begin_vertical with its end_ counterpart                  within the same frame"
@@ -300,14 +337,55 @@ impl FoxGui {
         // This frame's window arrangement becomes the basis for next
         // frame's occlusion gating, and state of vanished widgets is
         // cleaned up.
-        self.prev_windows = std::mem::take(&mut self.current_windows);
+        self.rotate_windows();
         self.state.end_frame_cleanup(self.frame_count);
         DrawData {
-            draw_list: std::mem::take(&mut self.draw_list),
+            draw_list: self.take_draw_list(),
             window_size: self.input.window_size,
             pixels_per_point: self.input.effective_pixels_per_point(),
             mouse_cursor: self.mouse_cursor,
         }
+    }
+
+    /// Hands a finished frame's [`DrawData`] back so its draw-list
+    /// buffer can be reused for a later frame instead of being
+    /// dropped and regrown. Optional: backends that simply drop
+    /// each frame's data still get a next-frame buffer pre-sized
+    /// to the previous frame (see `take_draw_list`), at the cost
+    /// of one allocation per frame. Recycling makes that zero in
+    /// steady state.
+    pub fn recycle_draw_data(&mut self, mut data: DrawData) {
+        data.draw_list.clear();
+        if data.draw_list.capacity() > self.recycled_draw_list.capacity() {
+            self.recycled_draw_list = data.draw_list;
+        }
+    }
+
+    /// This frame's window arrangement becomes the previous
+    /// frame's. Swapping (instead of taking) keeps both buffers'
+    /// capacities alive across frames.
+    fn rotate_windows(&mut self) {
+        std::mem::swap(&mut self.prev_windows, &mut self.current_windows);
+        self.current_windows.clear();
+        self.top_window_under_mouse = None;
+        self.top_window_started = false;
+        self.mouse_reach_cache = None;
+    }
+
+    /// Removes the finished draw list, leaving a buffer for the
+    /// next frame: the recycled one when it is big enough,
+    /// otherwise a fresh buffer pre-sized to this frame's
+    /// capacity (one allocation instead of the logarithmic
+    /// regrowth a zero-capacity buffer would pay while widgets
+    /// push commands).
+    fn take_draw_list(&mut self) -> DrawList {
+        let recycled = std::mem::take(&mut self.recycled_draw_list);
+        let spare = if recycled.capacity() >= self.draw_list.len() {
+            recycled
+        } else {
+            DrawList::with_capacity(self.draw_list.capacity())
+        };
+        std::mem::replace(&mut self.draw_list, spare)
     }
 
     // -----------------------------------------------------------------
@@ -713,6 +791,57 @@ impl FoxGui {
         self.draw_list.push(command);
     }
 
+    /// Draws a text command at the active font size. The string
+    /// is only copied into the command when it will actually be
+    /// drawn: content inside a collapsed window (suppressed)
+    /// allocates nothing here.
+    pub(crate) fn draw_text(&mut self, pos: Vec2, text: &str, color: Color) {
+        if self.is_suppressed() {
+            return;
+        }
+        self.draw_list.push(DrawCommand::Text {
+            pos,
+            text: text.to_string(),
+            color,
+            font_size: self.style.font_size,
+        });
+    }
+
+    /// Takes the reusable grapheme-boundary scratch buffer. The
+    /// caller fills it, uses it, and hands it back with
+    /// [`FoxGui::restore_boundary_scratch`] so its capacity
+    /// survives to the next hit-test.
+    pub(crate) fn take_boundary_scratch(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.boundary_scratch)
+    }
+
+    pub(crate) fn restore_boundary_scratch(&mut self, scratch: Vec<usize>) {
+        if scratch.capacity() > self.boundary_scratch.capacity() {
+            self.boundary_scratch = scratch;
+        }
+    }
+
+    /// Takes this frame's typed text out of the input so the
+    /// focused text field can process it without cloning. Must
+    /// be handed back with [`FoxGui::restore_typed_text`] before
+    /// any other widget (or application code) reads the input.
+    pub(crate) fn take_typed_text(&mut self) -> String {
+        std::mem::take(&mut self.input.text_input)
+    }
+
+    pub(crate) fn restore_typed_text(&mut self, text: String) {
+        self.input.text_input = text;
+    }
+
+    /// Like [`FoxGui::take_typed_text`], for the pressed-key list.
+    pub(crate) fn take_keys_pressed(&mut self) -> Vec<Key> {
+        std::mem::take(&mut self.input.keys_pressed)
+    }
+
+    pub(crate) fn restore_keys_pressed(&mut self, keys: Vec<Key>) {
+        self.input.keys_pressed = keys;
+    }
+
     /// Pushes a new clip. The effective clip is the *intersection* of
     /// `rect` with the current clip, and that effective rect is what
     /// is emitted as [`DrawCommand::PushClip`], so core hit-testing
@@ -861,7 +990,13 @@ impl FoxGui {
     /// in draw order. This arrangement becomes `prev_windows` at the
     /// end of the frame.
     pub(crate) fn register_window(&mut self, id: Id, rect: Rect) {
-        self.current_windows.retain(|(existing, _)| *existing != id);
+        // No de-duplication scan: a second window with the same Id
+        // in one frame already panicked in
+        // `register_interactive_id` before reaching this point, so
+        // `id` cannot already be present.
+        if self.top_window_under_mouse == Some(id) {
+            self.top_window_started = true;
+        }
         self.current_windows.push((id, rect));
     }
 
@@ -891,28 +1026,33 @@ impl FoxGui {
     /// frame on, gating is exact. Among loose widgets overlapping
     /// each other without windows, the first one processed wins the
     /// interaction (first-wins).
-    pub(crate) fn mouse_reaches(&self, owner: Option<Id>) -> bool {
-        let mouse = self.input.mouse_pos;
-        let Some(top) = self
-            .prev_windows
-            .iter()
-            .rev()
-            .find(|(_, rect)| rect.contains(mouse))
-            .map(|(id, _)| *id)
-        else {
+    pub(crate) fn mouse_reaches(&mut self, owner: Option<Id>) -> bool {
+        let Some(top) = self.top_window_under_mouse else {
             return true;
         };
         match owner {
+            Some(owner_id) if owner_id == top => true,
             Some(owner_id) => {
-                owner_id == top || !self.prev_windows.iter().any(|(id, _)| *id == owner_id)
+                // Reachable only if the owner just appeared this
+                // frame (not in the previous arrangement). The
+                // answer is fixed for the frame, so cache the
+                // last owner checked.
+                if let Some((cached, reachable)) = self.mouse_reach_cache {
+                    if cached == owner_id {
+                        return reachable;
+                    }
+                }
+                let reachable = !self.prev_windows.iter().any(|(id, _)| *id == owner_id);
+                self.mouse_reach_cache = Some((owner_id, reachable));
+                reachable
             }
-            None => self.current_windows.iter().any(|(id, _)| *id == top),
+            None => self.top_window_started,
         }
     }
 
     /// Like [`FoxGui::mouse_reaches`], with the widget's owner taken
     /// from the innermost currently open window.
-    pub(crate) fn mouse_reaches_current(&self) -> bool {
+    pub(crate) fn mouse_reaches_current(&mut self) -> bool {
         self.mouse_reaches(self.window_stack.last().map(|frame| frame.id))
     }
 
@@ -1010,7 +1150,7 @@ impl FoxGui {
         // A widget that is active (being dragged) can always be
         // reached by the mouse, including when the mouse moves over
         // another window: drag capture.
-        let reachable = self.state.active == Some(id) || self.mouse_reaches(owner);
+        let reachable = self.state.active == Some(id) || (inside && self.mouse_reaches(owner));
         // First-wins: a widget processed earlier this frame that has
         // already won hover (e.g. a window's scrollbar/resize/
         // collapse, interacted with before the content) cannot be

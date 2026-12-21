@@ -73,15 +73,14 @@ impl FoxGui {
         }
 
         if !display.is_empty() {
-            self.draw(DrawCommand::Text {
-                pos: Vec2::new(
+            self.draw_text(
+                Vec2::new(
                     rect.min.x + box_size + spacing,
                     rect.min.y + (rect.height() - text_size.y) * 0.5,
                 ),
-                text: display.to_string(),
-                color: colors.text,
-                font_size: self.style().font_size,
-            });
+                display,
+                colors.text,
+            );
         }
         response
     }

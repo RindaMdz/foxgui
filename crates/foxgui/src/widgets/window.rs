@@ -79,7 +79,11 @@ const DOUBLE_CLICK_DISTANCE: f32 = 6.0;
 #[must_use = "WindowBuilder draws nothing until begin() or show() is called"]
 pub struct WindowBuilder<'a> {
     gui: &'a mut FoxGui,
-    title: String,
+    /// Borrowed, not copied: the builder is consumed by
+    /// `begin()`/`show()` within the same frame the title was
+    /// passed in, so owning a `String` would allocate per window
+    /// per frame for nothing.
+    title: &'a str,
     position: Option<Vec2>,
     size: Option<Vec2>,
     initial_position: Option<Vec2>,
@@ -179,7 +183,7 @@ impl<'a> WindowBuilder<'a> {
             default_collapsed,
         } = self;
         gui.begin_window(
-            &title,
+            title,
             WindowOptions {
                 position,
                 size,
@@ -216,7 +220,7 @@ impl<'a> WindowBuilder<'a> {
             default_collapsed,
         } = self;
         if gui.begin_window(
-            &title,
+            title,
             WindowOptions {
                 position,
                 size,
@@ -246,11 +250,15 @@ pub(crate) struct WindowOptions {
 }
 
 impl FoxGui {
-    /// Starts a window builder titled `title`.
-    pub fn window(&mut self, title: &str) -> WindowBuilder<'_> {
+    /// Starts a window builder titled `title`. The title is
+    /// borrowed for the builder's lifetime (no copy is made);
+    /// consume the builder with `begin()` or `show()` while the
+    /// title string is alive, as in the usual
+    /// `gui.window("Demo").show(...)` pattern.
+    pub fn window<'a>(&'a mut self, title: &'a str) -> WindowBuilder<'a> {
         WindowBuilder {
             gui: self,
-            title: title.to_string(),
+            title,
             position: None,
             size: None,
             initial_position: None,
@@ -671,15 +679,14 @@ impl FoxGui {
             });
         }
         if !display.is_empty() {
-            self.draw(DrawCommand::Text {
-                pos: Vec2::new(
+            self.draw_text(
+                Vec2::new(
                     pos.x + self.style().window_padding.x,
                     pos.y + (title_height - self.measure_text(display).y) * 0.5,
                 ),
-                text: display.to_string(),
-                color: colors.text,
-                font_size: self.style().font_size,
-            });
+                display,
+                colors.text,
+            );
         }
 
         // --- Prepare the content area: clip + ID scope + vertical layout ---

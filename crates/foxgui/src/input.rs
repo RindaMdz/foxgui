@@ -336,16 +336,17 @@ impl Input {
         };
         self.pixels_per_point = self.effective_pixels_per_point();
         // `keys_pressed` keeps one entry per press event including
-        // repeats, in order. `keys_down` is a set: unique entries.
-        let mut seen: Vec<Key> = Vec::with_capacity(self.keys_down.len());
-        self.keys_down.retain(|key| {
-            if seen.contains(key) {
-                false
+        // repeats, in order. `keys_down` is a set: unique entries,
+        // first occurrence wins. De-duplicated in place (the list
+        // is tiny) so sanitizing allocates nothing.
+        let mut index = 0;
+        while index < self.keys_down.len() {
+            if self.keys_down[..index].contains(&self.keys_down[index]) {
+                self.keys_down.remove(index);
             } else {
-                seen.push(*key);
-                true
+                index += 1;
             }
-        });
+        }
     }
 
     /// Return the same input with a given DPI scale factor.
