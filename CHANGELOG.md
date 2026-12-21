@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`foxgui::prelude`** with the common application types in one
+  import, and backend re-exports of its public dependencies:
+  `foxgui_backend_wgpu::wgpu` and `foxgui_backend_wgpu::winit`
+  are the exact versions the backend is built against, so
+  embedders never guess a matching version. The platform helpers
+  (`InputAccumulator`, `map_key`, `physical_to_logical`,
+  `scroll_to_core`) are exported from the backend root.
+  `AppConfig` gained `with_title`/`with_size`/`with_clear_color`/
+  `with_font_family`/`with_max_frames` builder methods, and
+  `Id::raw()` exposes the raw hash for debugging.
 - **`try_run` with structured backend errors**: the wgpu/winit
   runner now reports startup and fatal runtime failures as
   `BackendError` (event loop, window, surface, adapter, device,
@@ -124,9 +134,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Public API surface narrowed before it freezes**: implementation
+  modules in both crates are now crate-private — the public API is
+  each crate's root re-exports (plus `foxgui::prelude`), one path
+  per type. Backend tessellation types are internal. `Id`'s raw
+  field is private (use `Id::raw()` for debugging). `AppConfig`,
+  `FontConfig`, and `Modifiers` are `#[non_exhaustive]`:
+  construct them via `Default`/constructors/builders
+  (`AppConfig::default().with_title(...)`,
+  `FontConfig::with_family(...)`, `Modifiers::new(...)`) instead
+  of struct literals, so future options are not breaking.
+  `Style`/`Colors` deliberately remain exhaustive for
+  struct-literal customization. Panic and `#[must_use]` messages
+  are in English, like the rest of the public surface.
 - `AppConfig` gained a `font_family: Option<String>` field (default
-  `None` = system sans-serif); construction with
-  `..Default::default()` is unchanged. Vertical centering of
+  `None` = system sans-serif). Vertical centering of
   `text_input` text and window titles now uses the measured line
   box height instead of `font_size`, for consistency with a real
   font measurer.

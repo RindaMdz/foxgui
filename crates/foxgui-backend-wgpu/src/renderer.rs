@@ -231,7 +231,7 @@ impl WgpuRenderer {
     /// choice. Install it into the core with
     /// `gui.set_text_measurer(renderer.text_measurer())` before the
     /// first frame so layout uses the same metrics as what gets
-    /// drawn. The [`crate::app`] runner does this automatically.
+    /// drawn. The [`crate::run`] runner does this automatically.
     pub fn text_measurer(&self) -> CosmicTextMeasurer {
         self.fonts.measurer(self.font_config.clone())
     }

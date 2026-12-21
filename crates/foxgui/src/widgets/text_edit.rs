@@ -33,7 +33,7 @@ impl FoxGui {
     /// # Panics
     ///
     /// Panics if another interactive widget with the same Id was
-    /// already built this frame (see the [`crate::id`] module).
+    /// already built this frame (see [`crate::Id`]).
     /// The cursor and selection move by grapheme cluster (see the
     /// crate-internal segmentation module for the covered subset).
     pub fn text_input(&mut self, label: &str, text: &mut String) -> Response {

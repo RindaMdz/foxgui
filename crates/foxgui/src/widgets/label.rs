@@ -8,7 +8,7 @@ use crate::widget::Widget;
 
 /// Static text as a [`Widget`] value, for use with `gui.add(...)`.
 #[derive(Debug, Clone, Copy)]
-#[must_use = "Label tidak menggambar apa pun sampai diserahkan ke gui.add(...)"]
+#[must_use = "Label draws nothing until passed to gui.add(...)"]
 pub struct Label<'a> {
     text: &'a str,
 }
@@ -29,8 +29,8 @@ impl Widget for Label<'_> {
 impl FoxGui {
     /// Show static text.
     ///
-    /// Supports the `##` separator: `gui.label("Halo##sapaan")` displays
-    /// `Halo` with identity `sapaan`.
+    /// Supports the `##` separator: `gui.label("Hello##greeting")` displays
+    /// `Hello` with identity `greeting`.
     pub fn label(&mut self, text: &str) -> Response {
         let (display, _) = split_label(text);
         let size = self.measure_text(display);

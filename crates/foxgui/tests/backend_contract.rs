@@ -1,8 +1,9 @@
-//! Test Tahap 1: kontrak backend (DPI, warna, TextMeasurer,
-//! non_exhaustive) dan guard lifecycle (S1/S7 review arsitektur).
+//! Backend contract tests (DPI, colors, TextMeasurer,
+//! non_exhaustive) and lifecycle guards.
 //!
-//! Test lifecycle memakai `#[should_panic]`: guard ditegakkan dengan
-//! `assert!` di semua build (keputusan D1), jadi perilaku ini sama di
+//! Lifecycle tests use `#[should_panic]`: the guards are enforced
+//! with `assert!` in all builds, so behavior is the same in debug
+//! and release.
 //! debug dan release.
 
 use foxgui::{Color, DrawCommand, FoxGui, Input, TextMeasurer, Vec2};
@@ -179,21 +180,21 @@ fn backend_style_match_with_wildcard_compiles_and_runs() {
 // ---------------------------------------------------------------------
 
 #[test]
-#[should_panic(expected = "di luar frame")]
+#[should_panic(expected = "called outside a frame")]
 fn widget_outside_frame_panics() {
     let mut gui = FoxGui::new();
     gui.button("Klik");
 }
 
 #[test]
-#[should_panic(expected = "di luar frame")]
+#[should_panic(expected = "called outside a frame")]
 fn window_outside_frame_panics() {
     let mut gui = FoxGui::new();
     let _ = gui.window("Demo").begin();
 }
 
 #[test]
-#[should_panic(expected = "begin_frame dipanggil dua kali")]
+#[should_panic(expected = "begin_frame called twice")]
 fn double_begin_frame_panics() {
     let mut gui = FoxGui::new();
     gui.begin_frame(Input::default());
@@ -201,14 +202,14 @@ fn double_begin_frame_panics() {
 }
 
 #[test]
-#[should_panic(expected = "end_frame dipanggil tanpa begin_frame")]
+#[should_panic(expected = "end_frame called without an active begin_frame")]
 fn end_frame_without_begin_panics() {
     let mut gui = FoxGui::new();
     let _ = gui.end_frame();
 }
 
 #[test]
-#[should_panic(expected = "end_frame dipanggil tanpa begin_frame")]
+#[should_panic(expected = "end_frame called without an active begin_frame")]
 fn double_end_frame_panics() {
     let mut gui = FoxGui::new();
     gui.begin_frame(Input::default());
@@ -217,7 +218,7 @@ fn double_end_frame_panics() {
 }
 
 #[test]
-#[should_panic(expected = "window_end tanpa window yang terbuka")]
+#[should_panic(expected = "window_end without an open window")]
 fn window_end_without_begin_panics() {
     let mut gui = FoxGui::new();
     gui.begin_frame(Input::default());
@@ -225,7 +226,7 @@ fn window_end_without_begin_panics() {
 }
 
 #[test]
-#[should_panic(expected = "pop_id tanpa push_id")]
+#[should_panic(expected = "pop_id without a matching push_id")]
 fn unbalanced_pop_id_panics() {
     let mut gui = FoxGui::new();
     gui.begin_frame(Input::default());
@@ -233,7 +234,7 @@ fn unbalanced_pop_id_panics() {
 }
 
 #[test]
-#[should_panic(expected = "tanpa begin yang seimbang")]
+#[should_panic(expected = "without a matching begin")]
 fn unbalanced_end_horizontal_panics() {
     let mut gui = FoxGui::new();
     gui.begin_frame(Input::default());
@@ -241,7 +242,7 @@ fn unbalanced_end_horizontal_panics() {
 }
 
 #[test]
-#[should_panic(expected = "arah layout tidak seimbang")]
+#[should_panic(expected = "unbalanced layout direction")]
 fn mismatched_layout_direction_panics() {
     let mut gui = FoxGui::new();
     gui.begin_frame(Input::default());

@@ -193,12 +193,12 @@ impl InputAccumulator {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
-                self.modifiers = Modifiers {
-                    shift: state.shift_key(),
-                    ctrl: state.control_key(),
-                    alt: state.alt_key(),
-                    super_key: state.super_key(),
-                };
+                self.modifiers = Modifiers::new(
+                    state.shift_key(),
+                    state.control_key(),
+                    state.alt_key(),
+                    state.super_key(),
+                );
                 true
             }
             WindowEvent::KeyboardInput { event, .. } => {
@@ -377,23 +377,11 @@ mod tests {
 
     #[test]
     fn altgr_is_text_not_shortcut() {
-        let altgr = Modifiers {
-            ctrl: true,
-            alt: true,
-            ..Modifiers::NONE
-        };
+        let altgr = Modifiers::new(false, true, true, false);
         assert!(!is_shortcut(altgr), "Ctrl+Alt (AltGr) produces text");
         assert!(is_shortcut(Modifiers::CTRL));
-        assert!(is_shortcut(Modifiers {
-            super_key: true,
-            ..Modifiers::NONE
-        }));
-        assert!(is_shortcut(Modifiers {
-            ctrl: true,
-            alt: true,
-            super_key: true,
-            ..Modifiers::NONE
-        }));
+        assert!(is_shortcut(Modifiers::new(false, false, false, true)));
+        assert!(is_shortcut(Modifiers::new(false, true, true, true)));
         assert!(!is_shortcut(Modifiers::NONE));
         assert!(!is_shortcut(Modifiers::SHIFT));
     }

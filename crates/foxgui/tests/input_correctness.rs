@@ -57,11 +57,7 @@ fn altgr_text_is_inserted_not_treated_as_shortcut() {
 
     // Ctrl+Alt is AltGr on Windows: the characters it produces are
     // typed text. The accompanying Key::A must not select all.
-    let altgr = Modifiers {
-        ctrl: true,
-        alt: true,
-        ..Modifiers::NONE
-    };
+    let altgr = Modifiers::new(false, true, true, false);
     assert!(altgr.is_altgr());
     let input = Input::default()
         .with_modifiers(altgr)

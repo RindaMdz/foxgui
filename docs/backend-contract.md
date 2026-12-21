@@ -165,7 +165,7 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
   untuk trait object). Sejak itu semua widget memakai metrik itu;
   `gui.clear_text_measurer()` kembali ke aproksimasi.
 - Backend resmi wgpu melakukannya otomatis di runner-nya
-  (Tahap 3): `CosmicTextMeasurer` berbagi satu `FontSystem`
+ : `CosmicTextMeasurer` berbagi satu `FontSystem`
   cosmic-text yang sama dengan renderer glyphon (atlas glyph
   internal glyphon, font sistem, tanpa font bundel) dan membentuk
   buffer shaping lewat helper yang sama, sehingga lebar advance
@@ -272,7 +272,7 @@ diperingatkan compiler.
 Kontrak `window(...).begin()`:
 
 - `true`: window terbuka; gambar konten, lalu panggil `window_end()`.
-  Ini termasuk window **collapsed** (Tahap 4): konten tetap dibangun
+  Ini termasuk window **collapsed**: konten tetap dibangun
   kode aplikasi tetapi tidak digambar dan tidak interaktif, dan
   `window_end()` tetap wajib.
 - `false`: window **tidak** dibuka — tidak ada layout/clip/scope ID
@@ -292,7 +292,8 @@ Agar backend tidak patah saat core tumbuh:
 
 - `DrawCommand`, `Key`, `MouseButton` adalah `#[non_exhaustive]`
   (wildcard wajib, butir 4 dan 7).
-- `Input`, `DrawData`, `DrawSummary` adalah `#[non_exhaustive]`:
+- `Input`, `DrawData`, `DrawSummary`, dan `Modifiers` adalah
+  `#[non_exhaustive]`:
   field baru dapat ditambahkan. `Input` dikonstruksi dari
   `Input::default()`/`Input::new(...)` lalu field-nya diubah;
   `DrawData` hanya diproduksi core.
@@ -304,8 +305,8 @@ Agar backend tidak patah saat core tumbuh:
 ## 10. Yang sengaja belum ada di kontrak ini
 
 Texture/image, path/polygon, mesh vertex, identitas font
-(family/weight), seleksi teks/clipboard/IME composition, touch/pen,
+(family/weight), clipboard/IME composition, touch/pen,
 dan aksesibilitas. Semuanya direncanakan di atas kontrak ini;
 penambahannya mengikuti aturan evolusi butir 9. Prototipe backend
-wgpu + winit (tahap 2) adalah ujian pertama kontrak ini — temuan dari
+wgpu + winit adalah ujian pertama kontrak ini — temuan dari
 prototipe itu dapat merevisi dokumen ini sebelum 1.0.

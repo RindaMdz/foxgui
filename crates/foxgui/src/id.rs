@@ -11,10 +11,10 @@
 //! A label may contain a `##` separator. The part before `##` is the
 //! displayed text, the part after it is the identity:
 //!
-//! - `"Simpan##tombol_simpan"` is displayed as `Simpan`.
-//! - Two widgets labeled `"Simpan##a"` and `"Simpan##b"` look the same
+//! - `"Save##save_button"` is displayed as `Save`.
+//! - Two widgets labeled `"Save##a"` and `"Save##b"` look the same
 //!   but have different Ids.
-//! - `"##hanya_id"` displays no text at all.
+//! - `"##only_id"` displays no text at all.
 //!
 //! ## Duplicate Ids
 //!
@@ -30,13 +30,33 @@
 //! (label, separator) may repeat freely.
 
 /// A widget's stable identity. Compared by equality only;
-/// its raw value has no meaning to users.
+/// its raw value has no meaning to users and cannot be forged
+/// from outside the crate — obtain Ids from
+/// [`crate::FoxGui::make_id`] or from a [`crate::Response`].
+///
+/// Ids are derived from the widget label and the current ID stack
+/// (window, [`crate::FoxGui::push_id`] scope, ...). A label may
+/// contain a `##` separator: the part before it is displayed, the
+/// part after it is the identity — `"Save##a"` and `"Save##b"` look
+/// the same but have different Ids, and `"##only_id"` displays no
+/// text. Two interactive widgets with the same Id in one frame
+/// would silently share state, so building the second one panics;
+/// give each a distinct identity with a `##unique` suffix, an ID
+/// scope, or [`crate::FoxGui::with_id_index`] for list items. The
+/// same label in different scopes is fine, and non-interactive
+/// widgets (label, separator) may repeat freely.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Id(pub u64);
+pub struct Id(pub(crate) u64);
 
 impl Id {
     /// The root Id that forms the base of each frame's ID stack.
     pub(crate) const ROOT: Self = Self(0xCBF2_9CE4_8422_2325);
+
+    /// The raw hash value, for debugging and logging only.
+    /// It is not a stable serialization format.
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
 
     /// Derive a new Id from a parent Id and an identity string.
     pub fn derive(parent: Id, identity: &str) -> Self {
@@ -83,27 +103,27 @@ mod tests {
 
     #[test]
     fn split_label_without_separator() {
-        assert_eq!(split_label("Simpan"), ("Simpan", "Simpan"));
+        assert_eq!(split_label("Save"), ("Save", "Save"));
     }
 
     #[test]
     fn split_label_with_separator() {
-        assert_eq!(split_label("Simpan##a"), ("Simpan", "a"));
-        assert_eq!(split_label("##hanya_id"), ("", "hanya_id"));
+        assert_eq!(split_label("Save##a"), ("Save", "a"));
+        assert_eq!(split_label("##only_id"), ("", "only_id"));
     }
 
     #[test]
     fn same_display_different_identity_gives_different_id() {
-        let a = Id::derive(Id::ROOT, split_label("Simpan##a").1);
-        let b = Id::derive(Id::ROOT, split_label("Simpan##b").1);
+        let a = Id::derive(Id::ROOT, split_label("Save##a").1);
+        let b = Id::derive(Id::ROOT, split_label("Save##b").1);
         assert_ne!(a, b);
     }
 
     #[test]
     fn id_is_deterministic_and_parent_sensitive() {
-        let a = Id::derive(Id::ROOT, "tombol");
-        assert_eq!(a, Id::derive(Id::ROOT, "tombol"));
-        let other_parent = Id::derive(Id::ROOT, "window_lain");
-        assert_ne!(a, Id::derive(other_parent, "tombol"));
+        let a = Id::derive(Id::ROOT, "button");
+        assert_eq!(a, Id::derive(Id::ROOT, "button"));
+        let other_parent = Id::derive(Id::ROOT, "other_window");
+        assert_ne!(a, Id::derive(other_parent, "button"));
     }
 }

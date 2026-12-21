@@ -55,7 +55,7 @@ use crate::geometry::Vec2;
 /// gui.set_text_measurer(|text: &str, font_size: f32| {
 ///     Vec2::new(text.chars().count() as f32 * font_size * 0.5, font_size)
 /// });
-/// assert_eq!(gui.measure_text("halo").x, 32.0);
+/// assert_eq!(gui.measure_text("hello").x, 40.0);
 /// ```
 pub trait TextMeasurer {
     /// Measure `text` at `font_size` (logical pixels).
@@ -133,8 +133,8 @@ mod tests {
     #[test]
     fn approx_measurer_matches_documented_formula() {
         let measurer = ApproxTextMeasurer;
-        // 4 characters * 0.6 * 16 = 38.4; space 0.35 * 16 = 5.6.
-        assert_eq!(measurer.measure("halo", 16.0), Vec2::new(38.4, 16.0));
+        // 5 characters * 0.6 * 16 = 48.0; space 0.35 * 16 = 5.6.
+        assert_eq!(measurer.measure("hello", 16.0), Vec2::new(48.0, 16.0));
         assert_eq!(measurer.measure("a b", 16.0).x, 16.0 * (0.6 + 0.35 + 0.6));
         assert_eq!(measurer.measure("", 16.0), Vec2::new(0.0, 16.0));
     }

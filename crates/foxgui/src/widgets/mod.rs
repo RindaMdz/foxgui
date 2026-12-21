@@ -5,13 +5,13 @@
 //! processes input, records draw commands, and returns a
 //! [`crate::Response`]. Widget values remain owned by the application.
 
-pub mod button;
-pub mod checkbox;
-pub mod label;
-pub mod separator;
-pub mod slider;
-pub mod text_edit;
-pub mod window;
+pub(crate) mod button;
+pub(crate) mod checkbox;
+pub(crate) mod label;
+pub(crate) mod separator;
+pub(crate) mod slider;
+pub(crate) mod text_edit;
+pub(crate) mod window;
 
 pub use button::Button;
 pub use label::Label;

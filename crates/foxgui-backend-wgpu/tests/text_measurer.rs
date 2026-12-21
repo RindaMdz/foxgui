@@ -1,10 +1,12 @@
-//! Integration test Tahap 3: layout core mengikuti metrik teks
-//! asli backend (dan measurer fake), termasuk posisi kursor
-//! `text_input` yang harus mengikuti lebar proporsional, bukan
-//! lebar per karakter tetap.
+//! Text measurer integration tests: core layout follows the
+//! backend's real text metrics (and a fake measurer), including
+//! the `text_input` cursor position, which must follow the
+//! proportional width rather than a fixed per-character width.
 //!
-//! Test tidak mengasumsikan font tertentu terpasang: bila mesin
-//! tanpa font sistem, measurer backend jatuh ke aproksimasi core
+//! These tests do not assume a particular font is installed: on a
+//! machine without system fonts the backend measurer falls back to
+//! the core approximation and the layout relations checked here
+//! still hold.
 //! dan hubungan layout yang diperiksa tetap berlaku.
 
 use foxgui::{DrawCommand, FoxGui, Input, TextMeasurer, Vec2};

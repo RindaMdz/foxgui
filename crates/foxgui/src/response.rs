@@ -11,7 +11,7 @@ use crate::id::Id;
 /// # use foxgui::{FoxGui, Input};
 /// # let mut gui = FoxGui::new();
 /// # gui.begin_frame(Input::default());
-/// if gui.button("Simpan").clicked() {
+/// if gui.button("Save").clicked() {
 ///     // the user clicked the button on this frame
 /// }
 /// # let _ = gui.end_frame();

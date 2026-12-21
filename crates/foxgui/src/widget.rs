@@ -7,7 +7,7 @@
 //! shown with `gui.add(widget)`, including user-made widgets
 //! built from the built-in widgets.
 //!
-//! A deliberate limitation (finding S2 of the architecture review): custom
+//! A deliberate limitation: custom
 //! widgets can currently only **compose** built-in widgets and public
 //! layout. Low-level primitives (allocating your own rect, your own draw
 //! commands, shared click logic) are still crate-internal; opening that

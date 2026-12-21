@@ -43,6 +43,31 @@ Principles this project upholds:
   examples, and documentation should prefer `show(...)`.
 - **Readability over premature optimization.** Avoid abstractions
   that are not needed yet.
+- **Public language is English**: doc comments, panic/error
+  messages, `#[must_use]` notes, examples, templates, and the code
+  of conduct. Internal documents under `docs/` may stay in
+  Indonesian, as may `README.id.md`.
+
+## Versioning, MSRV, and public dependencies
+
+Both crates share one version and are released together, following
+Semantic Versioning. Before 1.0:
+
+- Breaking public-API changes ship only in a minor release and are
+  called out in `CHANGELOG.md`; patch releases never break the API.
+- `#[non_exhaustive]` types may gain variants/fields in any
+  release. Prefer marking new config/error/input types
+  `#[non_exhaustive]` with a `Default`/constructor/builder path.
+- `wgpu` and `winit` are public dependencies of the backend: they
+  are re-exported (`foxgui_backend_wgpu::wgpu`/`::winit`) so users
+  never guess a matching version. Bumping either to a new major
+  version is a breaking change.
+- MSRV is core 1.70 / backend 1.87. Raising it is a breaking
+  change (minor release, changelog entry), never a patch release.
+  CI checks both MSRVs.
+- The public API lives at each crate's root (plus
+  `foxgui::prelude`); implementation modules stay crate-private,
+  so internal reorganization is not a breaking change.
 - Original design: do not copy code or APIs from other GUI
   libraries.
 

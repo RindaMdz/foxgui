@@ -333,7 +333,7 @@ mod tests {
         });
         list.push(DrawCommand::Text {
             pos: Vec2::ZERO,
-            text: "halo".to_string(),
+            text: "hello".to_string(),
             color: Color::WHITE,
             font_size: 16.0,
         });

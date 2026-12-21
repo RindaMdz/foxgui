@@ -74,24 +74,41 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-pub mod context;
-pub mod draw;
-pub mod geometry;
+// Implementation modules are crate-private: the public API is the
+// re-exports below (plus `prelude`), so there is exactly one path
+// to every public type and internals can be reorganized freely.
+pub(crate) mod context;
+pub(crate) mod draw;
+pub(crate) mod geometry;
 pub(crate) mod grapheme;
-pub mod id;
-pub mod input;
+pub(crate) mod id;
+pub(crate) mod input;
 pub(crate) mod layout;
-pub mod response;
+pub(crate) mod response;
 pub(crate) mod state;
-pub mod style;
-pub mod text;
-pub mod widget;
-pub mod widgets;
+pub(crate) mod style;
+pub(crate) mod text;
+pub(crate) mod widget;
+pub(crate) mod widgets;
+
+/// The types most applications need, in one import:
+/// `use foxgui::prelude::*;`
+///
+/// This is a curated convenience set (context, input, response,
+/// geometry, style, and the widget builder types). Backend authors
+/// additionally want the draw types, which stay at the crate root
+/// ([`DrawData`], [`DrawCommand`], [`TextMeasurer`], ...).
+pub mod prelude {
+    pub use crate::{
+        Button, Color, Colors, FoxGui, Input, Key, Label, Modifiers, MouseButton, Rect, Response,
+        Style, Vec2, WindowBuilder,
+    };
+}
 
 pub use context::FoxGui;
 pub use draw::{DrawCommand, DrawData, DrawList, DrawSummary, MouseCursor};
 pub use geometry::{Rect, Vec2};
-pub use id::Id;
+pub use id::{split_label, Id};
 pub use input::{Input, Key, Modifiers, MouseButton};
 pub use response::Response;
 pub use style::{Color, Colors, Style};

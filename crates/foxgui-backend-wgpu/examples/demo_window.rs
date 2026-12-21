@@ -31,60 +31,55 @@ fn main() {
     let mut count = 3i32;
     let mut name = String::from("FoxGui");
 
-    let result = try_run(
-        AppConfig {
-            title: "FoxGui — Demo Window".to_string(),
-            max_frames,
-            ..AppConfig::default()
-        },
-        move |gui| {
-            // initial_*: after the first frame, position and size
-            // belong to the user (draggable/resizable, persistent).
-            gui.window("Demo FoxGui")
-                .initial_position(Vec2::new(40.0, 40.0))
-                .initial_size(Vec2::new(460.0, 360.0))
-                .show(|gui| {
-                    gui.label("Hello from FoxGui! Drag the title bar to move.");
-                    gui.label("Right chevron / double-click title: collapse.");
-                    gui.label("Drag the right edge, bottom edge, or corner: resize.");
-                    gui.label("Text field: drag / Shift+arrows / Ctrl+A selects.");
-                    gui.separator();
+    let mut config = AppConfig::default().with_title("FoxGui — Demo Window");
+    config.max_frames = max_frames;
+    let result = try_run(config, move |gui| {
+        // initial_*: after the first frame, position and size
+        // belong to the user (draggable/resizable, persistent).
+        gui.window("Demo FoxGui")
+            .initial_position(Vec2::new(40.0, 40.0))
+            .initial_size(Vec2::new(460.0, 360.0))
+            .show(|gui| {
+                gui.label("Hello from FoxGui! Drag the title bar to move.");
+                gui.label("Right chevron / double-click title: collapse.");
+                gui.label("Drag the right edge, bottom edge, or corner: resize.");
+                gui.label("Text field: drag / Shift+arrows / Ctrl+A selects.");
+                gui.separator();
 
-                    if gui.button("Click me").clicked() {
-                        clicks += 1;
-                    }
-                    gui.label(&format!("Button clicked {clicks} times"));
+                if gui.button("Click me").clicked() {
+                    clicks += 1;
+                }
+                gui.label(&format!("Button clicked {clicks} times"));
 
-                    gui.checkbox("Enabled (label click works too)", &mut enabled);
-                    gui.slider("Volume", &mut volume, 0.0..=1.0);
-                    gui.slider_int("Count", &mut count, 0..=10);
-                    gui.text_input("Name", &mut name);
-                    gui.label(&format!(
-                        "Enabled: {enabled}, volume: {volume:.2}, count: {count}, name: {name}"
-                    ));
-                    gui.separator();
+                gui.checkbox("Enabled (label click works too)", &mut enabled);
+                gui.slider("Volume", &mut volume, 0.0..=1.0);
+                gui.slider_int("Count", &mut count, 0..=10);
+                gui.text_input("Name", &mut name);
+                gui.label(&format!(
+                    "Enabled: {enabled}, volume: {volume:.2}, count: {count}, name: {name}"
+                ));
+                gui.separator();
 
-                    // Long content so the scrollbar shows and
-                    // scrolling clamps to the content bounds.
-                    gui.label("Long content for the scrollbar:");
-                    for i in 1..=30 {
-                        gui.label(&format!("Content line {i}"));
-                    }
-                });
+                // Long content so the scrollbar shows and
+                // scrolling clamps to the content bounds.
+                gui.label("Long content for the scrollbar:");
+                for i in 1..=30 {
+                    gui.label(&format!("Content line {i}"));
+                }
+            });
 
-            gui.window("Second Window")
-                .initial_position(Vec2::new(560.0, 80.0))
-                .initial_size(Vec2::new(300.0, 180.0))
-                .show(|gui| {
-                    gui.label("Drag this window over the first one:");
-                    gui.label("only the topmost window receives clicks and scroll.");
-                    gui.label("This window can also collapse and resize.");
-                    if gui.button("Second window button").clicked() {
-                        clicks += 100;
-                    }
-                });
-        },
-    );
+        gui.window("Second Window")
+            .initial_position(Vec2::new(560.0, 80.0))
+            .initial_size(Vec2::new(300.0, 180.0))
+            .show(|gui| {
+                gui.label("Drag this window over the first one:");
+                gui.label("only the topmost window receives clicks and scroll.");
+                gui.label("This window can also collapse and resize.");
+                if gui.button("Second window button").clicked() {
+                    clicks += 100;
+                }
+            });
+    });
     if let Err(error) = result {
         eprintln!("demo_window: {error}");
         std::process::exit(1);

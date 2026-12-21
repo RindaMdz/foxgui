@@ -1,12 +1,12 @@
 # Arsitektur FoxGui
 
-Dokumen ini menjelaskan keputusan desain FoxGui MVP: mengapa bentuknya
+Dokumen ini menjelaskan keputusan desain FoxGui: mengapa bentuknya
 seperti ini, bagaimana data mengalir, dan bagaimana ia akan tumbuh.
 
-## Keputusan utama: workspace dua crate (Tahap 2)
+## Keputusan utama: workspace dua crate
 
 FoxGui dimulai sebagai satu crate pada MVP, lalu bermigrasi ke Cargo
-workspace pada Tahap 2 (2026-12-21) ketika backend pertama benar-benar
+workspace ketika backend pertama benar-benar
 ada — persis seperti direncanakan: migrasi bersifat mekanis karena
 batas modul core sudah mengikuti batas crate.
 
@@ -33,7 +33,7 @@ crates/
   render pass terpisah. Target sRGB menerima warna linear (blending
   linear), target non-sRGB menerima sRGB apa adanya.
 - Teks digambar glyphon dengan font sistem dan diukur
-  `CosmicTextMeasurer` (Tahap 3) yang berbagi satu `FontSystem`
+  `CosmicTextMeasurer` yang berbagi satu `FontSystem`
   cosmic-text yang sama dengan renderer (modul `text` backend),
   membentuk buffer shaping lewat helper yang sama, meng-cache
   hasil ukur per teks+ukuran (batas 512 entri), dan jatuh ke
@@ -189,7 +189,7 @@ jangan mengandalkan lebarnya untuk keselarasan piksel-sempurna.
 Backend font memasang metrik sebenarnya sekali lewat
 `gui.set_text_measurer(...)` dan seluruh widget langsung memakainya,
 tanpa perubahan API widget. Backend wgpu resmi melakukannya
-otomatis di runner (Tahap 3): `CosmicTextMeasurer` dan renderer
+otomatis di runner: `CosmicTextMeasurer` dan renderer
 glyphon berbagi satu `FontSystem` cosmic-text (`Arc<Mutex<…>>`,
 karena shaping butuh `&mut` sedangkan `measure` menerima `&self`
 dan trait object core mensyaratkan `Send`) serta helper shaping
@@ -202,7 +202,7 @@ menjadi parameter generik `FoxGui`; closure `Fn(&str, f32) -> Vec2`
 juga memenuhi trait. Kontrak hasil ukur (advance width + tinggi kotak
 baris) dan kewajiban backend ada di `backend-contract.md` butir 6.
 
-## Kontrak backend & guard lifecycle (Tahap 1)
+## Kontrak backend & guard lifecycle
 
 Kontrak persis core↔backend dikunci di `backend-contract.md`:
 koordinat piksel logis asal kiri-atas dengan `pixels_per_point` untuk
@@ -221,7 +221,7 @@ pesan jelas di semua build (keputusan D1), `WindowBuilder`/`Button`/
 didefinisikan: tidak ada yang didorong dan `window_end` tidak boleh
 dipanggil.
 
-## Window: collapse, resize, scroll (Tahap 4)
+## Window: collapse, resize, scroll
 
 State persisten window (`WindowState`) menyimpan posisi, ukuran,
 status collapsed, scroll, dan tinggi konten terukur frame terakhir.
@@ -249,9 +249,11 @@ dikurangi lebar scrollbar agar widget tidak berada di bawahnya.
 
 ## Yang sengaja belum ada
 
-Seleksi teks/clipboard/IME, close window, menu, tabel,
-docking, layout lanjutan, animasi, dan aksesibilitas. (Font
-atlas/metrik teks asli selesai di Tahap 3 lewat atlas internal
+Clipboard/IME, close window, menu, tabel, docking, layout
+lanjutan, animasi, dan aksesibilitas. Seleksi teks sudah ada
+(Shift+panah/Home/End, drag, klik ganda kata, Ctrl/Cmd+A) di atas
+state anchor+kursor per field. (Font
+atlas/metrik teks asli selesai lewat atlas internal
 glyphon + `CosmicTextMeasurer`; shaping kompleks/RTL mengikuti
 cosmic-text, dan kursor core bergerak per grapheme cluster lewat
 segmentasi praktis buatan sendiri di `grapheme.rs` — subset

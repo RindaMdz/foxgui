@@ -35,8 +35,7 @@ pub(crate) struct LayoutFrame {
     pub row_height: f32,
     /// Width of the widest widget this frame has allocated. Used by a
     /// vertical column inside a horizontal row so the width it
-    /// consumes is its content width, not the entire available width
-    /// (finding S5 of the architecture review).
+    /// consumes is its content width, not the entire available width.
     pub max_content_width: f32,
 }
 

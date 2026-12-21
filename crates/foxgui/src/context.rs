@@ -26,8 +26,8 @@ use crate::text::{sanitize_font_size, sanitize_measured, ApproxTextMeasurer, Tex
 ///    a [`Response`] immediately; the application reacts right away.
 /// 3. [`FoxGui::end_frame`] produces [`DrawData`] for the backend.
 ///
-/// This order is enforced in all builds (architecture review decision
-/// D1): calling a widget/layout outside a frame, a double
+/// This order is enforced in all builds: calling a widget/layout
+/// outside a frame, a double
 /// `begin_frame`, or `end_frame` without `begin_frame` panics with a
 /// clear message instead of silently going wrong. Pure queries
 /// ([`FoxGui::style`], [`FoxGui::measure_text`],
@@ -210,7 +210,7 @@ impl FoxGui {
     pub fn begin_frame(&mut self, mut input: Input) {
         assert!(
             !self.frame_active,
-            "FoxGui: begin_frame dipanggil dua kali tanpa end_frame di antaranya"
+            "FoxGui: begin_frame called twice without end_frame in between"
         );
         // One sanitization point at the frame boundary: invalid
         // numeric input from the application/backend does not
@@ -270,7 +270,7 @@ impl FoxGui {
     pub fn end_frame(&mut self) -> DrawData {
         assert!(
             self.frame_active,
-            "FoxGui: end_frame dipanggil tanpa begin_frame yang aktif"
+            "FoxGui: end_frame called without an active begin_frame"
         );
         while !self.window_stack.is_empty() {
             self.close_window();
@@ -316,7 +316,7 @@ impl FoxGui {
 
     /// The Id a widget labeled `label` will have at the current stack
     /// position. Accounts for the `##` separator (see the
-    /// [`crate::id`] module).
+    /// [`crate::Id`]).
     pub fn make_id(&self, label: &str) -> Id {
         let parent = self.id_stack.last().copied().unwrap_or(Id::ROOT);
         Id::derive(parent, split_label(label).1)
@@ -349,7 +349,7 @@ impl FoxGui {
         self.assert_frame_active("pop_id");
         assert!(
             self.id_stack.len() > 1,
-            "FoxGui: pop_id tanpa push_id yang seimbang pada frame ini"
+            "FoxGui: pop_id without a matching push_id in this frame"
         );
         self.id_stack.pop();
     }
@@ -609,14 +609,13 @@ impl FoxGui {
 
     /// Lifecycle guard: operations that build UI are only valid
     /// inside a frame. A violation is an application programming bug,
-    /// so it panics with a clear message in all builds (architecture
-    /// review decision D1) — instead of silently creating stacks and
-    /// discarding drawing.
+    /// so it panics with a clear message in all builds instead of
+    /// silently creating stacks and discarding drawing.
     pub(crate) fn assert_frame_active(&self, action: &str) {
         assert!(
             self.frame_active,
-            "FoxGui: {action} dipanggil di luar frame; \
-             panggil begin_frame() dulu dan akhiri dengan end_frame()"
+            "FoxGui: {action} called outside a frame; \
+             call begin_frame() first and finish with end_frame()"
         );
     }
 
@@ -628,7 +627,7 @@ impl FoxGui {
         self.assert_frame_active("widget/layout");
         debug_assert!(
             !self.layout_stack.is_empty(),
-            "layout stack kosong di dalam frame aktif"
+            "FoxGui: layout stack is empty inside an active frame"
         );
     }
 
@@ -674,12 +673,12 @@ impl FoxGui {
         self.assert_frame_active("end_horizontal/end_vertical");
         assert!(
             self.layout_stack.len() > 1,
-            "FoxGui: end_horizontal/end_vertical tanpa begin yang seimbang pada frame ini"
+            "FoxGui: end_horizontal/end_vertical without a matching begin in this frame"
         );
         let frame = self.layout_stack.pop()?;
         assert_eq!(
             frame.direction, expected,
-            "FoxGui: arah layout tidak seimbang (begin dan end tidak berpasangan)"
+            "FoxGui: unbalanced layout direction (begin and end do not pair up)"
         );
         Some(frame)
     }
@@ -870,7 +869,7 @@ impl FoxGui {
     /// window `owner` (`None` = a loose widget outside any window),
     /// or is blocked by another window covering it.
     ///
-    /// FoxGui's occlusion model (architecture review decision D3):
+    /// FoxGui's occlusion model:
     /// gating is based on the *previous frame's* window arrangement,
     /// because in immediate mode this frame's draw order is not yet
     /// known when the first widget is processed, while the

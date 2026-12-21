@@ -7,7 +7,7 @@
 //!
 //! Run: `cargo run --example demo`
 
-use foxgui::{FoxGui, Input, Key, MouseButton, Rect, Vec2};
+use foxgui::prelude::*;
 
 /// Demo application state.
 struct App {

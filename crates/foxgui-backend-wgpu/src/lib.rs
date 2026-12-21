@@ -12,32 +12,46 @@
 //!
 //! let mut clicks = 0u32;
 //! run(AppConfig::default(), move |gui| {
-//!     if gui.window("Demo").begin() {
+//!     gui.window("Demo").show(|gui| {
 //!         gui.label("Hello from FoxGui!");
 //!         if gui.button("Click me").clicked() {
 //!             clicks += 1;
 //!         }
 //!         gui.label(&format!("Clicks: {clicks}"));
-//!         gui.window_end();
-//!     }
+//!     });
 //! });
 //! ```
 //!
 //! ## The parts
 //!
-//! - [`app`] — window runner + event loop + frame loop.
-//! - [`platform`] — accumulates winit events into the core `Input`
-//!   (physical coordinates divided by the DPI scale into logical pixels).
-//! - [`renderer`] — wgpu renderer for `DrawData` (shapes +
-//!   glyphon text), painter's order and clipping exactly per the contract.
-//! - [`tessellate`] — pure geometry without a GPU: `DrawData` becomes
-//!   triangle/text segments; unit-testable without a display.
-//! - [`text`] — real text measurement (Stage 3):
-//!   [`CosmicTextMeasurer`] shares one cosmic-text `FontSystem`
-//!   with the glyphon renderer, so the width the core layout measures
-//!   is the width that gets drawn. The runner installs it automatically;
-//!   the font family can be chosen via
-//!   [`AppConfig::font_family`].
+//! - [`run`]/[`try_run`] with [`AppConfig`] — window runner +
+//!   event loop + frame loop.
+//! - [`InputAccumulator`] — accumulates winit events into the core
+//!   `Input` (physical coordinates divided by the DPI scale into
+//!   logical pixels), for embedding in your own event loop.
+//! - [`WgpuRenderer`] — wgpu renderer for `DrawData` (shapes +
+//!   glyphon text), painter's order and clipping exactly per the
+//!   contract, for embedding in your own render loop.
+//! - [`CosmicTextMeasurer`] — real text measurement sharing one
+//!   cosmic-text `FontSystem` with the glyphon renderer, so the
+//!   width the core layout measures is the width that gets drawn.
+//!   The runner installs it automatically; the font family can be
+//!   chosen via [`AppConfig::font_family`].
+//!
+//! ## Public dependencies: `wgpu` and `winit`
+//!
+//! Types from `wgpu` and `winit` appear in this crate's public API
+//! (for example [`WgpuRenderer::new`] takes a `wgpu::Device`, and
+//! [`InputAccumulator::handle_event`] takes a `winit` event), so
+//! both crates are **re-exported** as [`wgpu`] and [`winit`]. Use
+//! those re-exports — `foxgui_backend_wgpu::wgpu::Device` — instead
+//! of adding your own `wgpu`/`winit` dependency and guessing which
+//! version matches: the re-export is by construction the exact
+//! version this backend was built against. If you do declare your
+//! own dependency, it must resolve to the same major version, or
+//! the types will not match. A `wgpu`/`winit` major-version bump
+//! in this backend is a breaking change and ships in a minor
+//! release before 1.0 (see the versioning policy in the README).
 //!
 //! ## Prototype limitations
 //!
@@ -54,13 +68,25 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-pub mod app;
-pub mod platform;
-pub mod renderer;
-pub mod tessellate;
-pub mod text;
+// Implementation modules are crate-private: the public API is the
+// re-exports below, so there is exactly one path to every public
+// type and internals (including tessellation) can change freely.
+pub(crate) mod app;
+pub(crate) mod platform;
+pub(crate) mod renderer;
+pub(crate) mod tessellate;
+pub(crate) mod text;
+
+/// The exact `wgpu` version this backend is built against,
+/// re-exported because `wgpu` types appear in the public API.
+/// Prefer this over declaring your own `wgpu` dependency.
+pub use wgpu;
+/// The exact `winit` version this backend is built against,
+/// re-exported because `winit` types appear in the public API.
+/// Prefer this over declaring your own `winit` dependency.
+pub use winit;
 
 pub use app::{run, try_run, AppConfig, BackendError};
-pub use platform::InputAccumulator;
+pub use platform::{map_key, physical_to_logical, scroll_to_core, InputAccumulator};
 pub use renderer::WgpuRenderer;
 pub use text::{CosmicTextMeasurer, FontConfig, SharedFontSystem, LINE_HEIGHT_SCALE};

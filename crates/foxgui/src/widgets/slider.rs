@@ -21,7 +21,7 @@
 //! work) and does not make the value jump; dragging from the label into
 //! the track while holding the button does not change the value either. This
 //! is the least surprising behavior: the label is a caption,
-//! not part of the track (finding S6 of the architecture review).
+//! not part of the track.
 //!
 //! Inside a collapsed window (suppressed content) a slider does
 //! not touch the application's value at all — not even to clamp
@@ -108,7 +108,7 @@ impl FoxGui {
     /// # Panics
     ///
     /// Panics if another interactive widget with the same Id was
-    /// already built this frame (see the [`crate::id`] module).
+    /// already built this frame (see [`crate::Id`]).
     pub fn slider(&mut self, label: &str, value: &mut f32, range: RangeInclusive<f32>) -> Response {
         let (min, max) = sanitize_bounds(*range.start(), *range.end());
         let span = max - min;
@@ -159,7 +159,7 @@ impl FoxGui {
     /// # Panics
     ///
     /// Panics if another interactive widget with the same Id was
-    /// already built this frame (see the [`crate::id`] module).
+    /// already built this frame (see [`crate::Id`]).
     pub fn slider_int(
         &mut self,
         label: &str,

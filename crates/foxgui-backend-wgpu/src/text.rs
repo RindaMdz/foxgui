@@ -1,4 +1,4 @@
-//! Real text measurement (Stage 3): the same cosmic-text metrics
+//! Real text measurement: the same cosmic-text metrics
 //! as the ones that draw text in [`crate::renderer`].
 //!
 //! The core of the design is **one** shared [`glyphon::FontSystem`]:
@@ -41,11 +41,17 @@ const MEASURE_CACHE_CAPACITY: usize = 512;
 
 /// Font choice for text measurement and drawing.
 ///
+/// `#[non_exhaustive]`: new options (weight, style, ...) may be
+/// added without a breaking change. Construct with
+/// [`FontConfig::default`] or [`FontConfig::with_family`], then
+/// set public fields as needed.
+///
 /// `family: None` (the default) means the system's generic sans-serif
 /// family. `Some("Family Name")` is a *preference*: if that
 /// family is not installed, cosmic-text does its usual font fallback
 /// (no panic, not empty).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FontConfig {
     /// Preferred font family name, e.g. `"DejaVu Sans"`.
     pub family: Option<String>,
@@ -191,7 +197,7 @@ struct MeasureCache {
 /// [`SharedFontSystem`] with the glyphon renderer.
 ///
 /// Install it into the core via `gui.set_text_measurer(measurer)` — the
-/// [`crate::app`] runner does this automatically. Clones share the same
+/// [`crate::run`] runner does this automatically. Clones share the same
 /// cache and font system.
 ///
 /// If there are no system fonts ([`SharedFontSystem::has_fonts`]
@@ -336,15 +342,15 @@ mod tests {
         let short = m.measure("Halo", 16.0);
         let long = m.measure("Halo dunia, apa kabar?", 16.0);
         let big = m.measure("Halo", 32.0);
-        assert!(short.x > 0.0, "lebar harus positif: {short:?}");
-        assert!(long.x > short.x, "{long:?} harus > {short:?}");
-        assert!(big.x > short.x, "{big:?} harus > {short:?}");
+        assert!(short.x > 0.0, "width must be positive: {short:?}");
+        assert!(long.x > short.x, "{long:?} must be > {short:?}");
+        assert!(big.x > short.x, "{big:?} must be > {short:?}");
         // Advance scales (roughly) linearly with size:
         // this is what makes logical measurement consistent with physical
         // drawing at any DPI scale.
         assert!(
             (big.x - short.x * 2.0).abs() <= 1.0,
-            "skala 2x: {} vs {}",
+            "2x scale: {} vs {}",
             big.x,
             short.x * 2.0
         );
@@ -397,7 +403,7 @@ mod tests {
                 assert!(run.line_top >= 0.0);
                 assert!(
                     run.line_y > run.line_top && run.line_y <= measured.y + 0.01,
-                    "baseline {} di luar kotak {}",
+                    "baseline {} outside the box {}",
                     run.line_y,
                     measured.y
                 );

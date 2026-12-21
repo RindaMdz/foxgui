@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/foxgui-backend-wgpu"
-# wgpu 30 membutuhkan Rust >= 1.87.
+# wgpu 30 requires Rust >= 1.87.
 rust-version = "1.87"
 description = "wgpu + winit backend for FoxGui: renders DrawData and translates winit events into core Input."
 readme = "../../README.md"
@@ -16,9 +16,9 @@ categories = ["gui", "rendering"]
 foxgui.workspace = true
 wgpu.workspace = true
 winit.workspace = true
-# Renderer teks di atas wgpu (cosmic-text + font sistem).
-# Renderer teks + pengukuran layout (CosmicTextMeasurer) berbagi
-# satu FontSystem cosmic-text yang sama (Tahap 3).
+# Text renderer on top of wgpu (cosmic-text + system fonts).
+# The text renderer and layout measurement (CosmicTextMeasurer)
+# share one and the same cosmic-text FontSystem.
 glyphon.workspace = true
-# block_on untuk inisialisasi async wgpu (adapter/device) di event loop winit.
+# block_on for async wgpu initialization (adapter/device) in the winit event loop.
 pollster.workspace = true

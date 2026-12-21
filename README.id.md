@@ -183,7 +183,7 @@ cargo test --workspace
   tidak bisa dipresentasikan dilewati dengan backoff dan tidak
   mengonsumsi input; kegagalan startup/fatal dilaporkan `try_run`
   sebagai `BackendError`.
-- **Teks memakai metrik font asli (Tahap 3).** Backend wgpu
+- **Teks memakai metrik font asli.** Backend wgpu
   menggambar teks dengan glyphon/cosmic-text (font sistem, atlas
   internal glyphon) dan runner otomatis memasang
   `CosmicTextMeasurer` yang berbagi satu `FontSystem` yang sama
@@ -205,6 +205,37 @@ cargo test --workspace
   agar core tetap tanpa dependensi.
 - Belum ada: close window, menu, tabel, docking, multi-line text, dan
   aksesibilitas.
+
+## Versi & stabilitas
+
+FoxGui mengikuti [Semantic Versioning](https://semver.org/). Kedua
+crate berbagi satu versi dan dirilis bersama. Selama versi di
+bawah 1.0, API masih dapat berkembang:
+
+- **Breaking change** (item publik dihapus/diganti nama, tanda
+  tangan atau semantik berubah, field baru pada struct exhaustive
+  seperti `Style`/`Colors`) hanya masuk rilis **minor**
+  (0.2 → 0.3) dan dicatat di [CHANGELOG.md](CHANGELOG.md). Rilis
+  patch (0.2.0 → 0.2.1) tidak pernah mematahkan API publik.
+- Tipe bertanda `#[non_exhaustive]` (enum input/draw, `Input`,
+  `DrawData`, `Modifiers`, `AppConfig`/`FontConfig` backend,
+  `BackendError`, ...) dapat bertambah varian atau field di rilis
+  mana pun; konstruksi lewat `Default`/konstruktor/builder dan
+  match enum dengan wildcard.
+- **Dependensi publik:** tipe `wgpu` dan `winit` muncul di API
+  publik backend, jadi backend me-re-export versi persis yang
+  dipakainya sebagai `foxgui_backend_wgpu::wgpu` dan
+  `foxgui_backend_wgpu::winit` — pakai itu, jangan deklarasikan
+  dependensi sendiri. Menaikkan salah satunya ke versi major baru
+  adalah breaking change (rilis minor sebelum 1.0). Crate core
+  tidak punya dependensi sama sekali.
+- **MSRV:** core 1.70, backend 1.87. Menaikkan MSRV diperlakukan
+  sebagai breaking change (rilis minor sebelum 1.0) dan dicatat di
+  changelog; tidak pernah naik di rilis patch.
+
+API publik hidup di root tiap crate (plus `foxgui::prelude` untuk
+tipe aplikasi yang umum); modul implementasi bersifat
+crate-private.
 
 ## Berkontribusi
 

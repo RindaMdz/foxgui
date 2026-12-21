@@ -1,5 +1,5 @@
-//! Integration test Tahap 4: area label (S6), window collapse,
-//! resize, scrollbar, kursor mouse, dan perbaikan murah S4/S5.
+//! Widget polish integration tests: label areas, window collapse,
+//! resize, scrollbar, and the mouse cursor.
 
 use foxgui::{DrawCommand, FoxGui, Input, MouseButton, MouseCursor, Rect, Vec2};
 

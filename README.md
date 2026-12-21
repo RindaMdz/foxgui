@@ -215,6 +215,38 @@ cargo test --workspace
 - Not yet: window close, menus, tables, docking, multi-line text,
   and accessibility.
 
+## Versioning & stability
+
+FoxGui follows [Semantic Versioning](https://semver.org/). Both
+crates share one version and are released together. While the
+version is below 1.0, the API may still evolve:
+
+- **Breaking changes** (removed/renamed public items, changed
+  signatures or semantics, new fields on exhaustive structs such
+  as `Style`/`Colors`) ship only in a **minor** release
+  (0.2 → 0.3) and are called out in
+  [CHANGELOG.md](CHANGELOG.md). Patch releases (0.2.0 → 0.2.1)
+  never break the public API.
+- Types marked `#[non_exhaustive]` (input/draw enums, `Input`,
+  `DrawData`, `Modifiers`, backend `AppConfig`/`FontConfig`,
+  `BackendError`, ...) may gain variants or fields in any release;
+  construct them via `Default`/constructors/builders and match
+  enums with a wildcard arm.
+- **Public dependencies:** `wgpu` and `winit` types appear in the
+  backend's public API, so the backend re-exports the exact
+  versions it is built against as `foxgui_backend_wgpu::wgpu` and
+  `foxgui_backend_wgpu::winit` — use those instead of declaring
+  your own dependency. Bumping either to a new major version is a
+  breaking change (minor release before 1.0). The core crate has
+  no dependencies at all.
+- **MSRV:** core 1.70, backend 1.87. Raising the MSRV is treated
+  as a breaking change (minor release before 1.0) and noted in
+  the changelog; it is never raised in a patch release.
+
+The public API lives at each crate's root (plus
+`foxgui::prelude` for the common application types); implementation
+modules are crate-private.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). All contributors are

@@ -179,7 +179,7 @@ impl Style {
     /// (`font_size` at least 1, the rest at least 0). Called by the core in
     /// `begin_frame`, so a style modified by the user through public
     /// fields cannot produce negative/NaN geometry that would be
-    /// confusing (finding S5 of the architecture review).
+    /// confusing.
     pub(crate) fn sanitize(&mut self) {
         fn non_negative(value: f32) -> f32 {
             if value.is_finite() {

@@ -98,7 +98,7 @@ pub fn build_segments(draw_data: &DrawData, target_is_srgb: bool) -> Vec<Segment
     };
 
     for command in draw_data.commands() {
-        let clip = *clip_stack.last().expect("clip awal selalu ada");
+        let clip = *clip_stack.last().expect("initial clip always exists");
         match command {
             DrawCommand::Rect {
                 rect,
@@ -406,19 +406,19 @@ mod tests {
         let segments = build_segments(&draw_data(vec![rect_command()], 1.0), false);
         assert_eq!(segments.len(), 1);
         let Segment::Shapes { vertices, .. } = &segments[0] else {
-            panic!("segmen bentuk");
+            panic!("expected a shapes segment");
         };
         assert!(!vertices.is_empty());
         assert_eq!(vertices.len() % 3, 0);
         for v in vertices {
             assert!(
                 v.pos[0] >= 10.0 && v.pos[0] <= 50.0,
-                "x di luar rect: {:?}",
+                "x outside rect: {:?}",
                 v.pos
             );
             assert!(
                 v.pos[1] >= 10.0 && v.pos[1] <= 30.0,
-                "y di luar rect: {:?}",
+                "y outside rect: {:?}",
                 v.pos
             );
         }
@@ -431,7 +431,7 @@ mod tests {
     fn scale_applied_exactly_once() {
         let segments = build_segments(&draw_data(vec![rect_command()], 2.0), false);
         let Segment::Shapes { clip, vertices } = &segments[0] else {
-            panic!("segmen bentuk");
+            panic!("expected a shapes segment");
         };
         assert_eq!(*clip, [0.0, 0.0, 400.0, 200.0]);
         let max_x = vertices.iter().map(|v| v.pos[0]).fold(0.0, f32::max);
@@ -442,7 +442,7 @@ mod tests {
     fn srgb_target_gets_linear_color() {
         let segments = build_segments(&draw_data(vec![rect_command()], 1.0), true);
         let Segment::Shapes { vertices, .. } = &segments[0] else {
-            panic!("segmen bentuk");
+            panic!("expected a shapes segment");
         };
         // Pure red 255 stays 1.0 in linear; so does the blue border.
         // A mid color distinguishes them: use gray.
@@ -455,10 +455,10 @@ mod tests {
         let srgb = build_segments(&draw_data(vec![gray], 1.0), false);
         let get = |s: &[Segment]| match &s[0] {
             Segment::Shapes { vertices, .. } => vertices[0].color[0],
-            _ => panic!("bentuk"),
+            _ => panic!("expected a shapes segment"),
         };
         assert!((get(&srgb) - 128.0 / 255.0).abs() < 1e-6);
-        assert!(get(&linear) < get(&srgb) - 0.2, "linear harus lebih gelap");
+        assert!(get(&linear) < get(&srgb) - 0.2, "linear must be darker");
         let _ = vertices;
     }
 
@@ -507,7 +507,7 @@ mod tests {
         };
         let segments = build_segments(&draw_data(vec![line], 1.0), false);
         let Segment::Shapes { vertices, .. } = &segments[0] else {
-            panic!("bentuk");
+            panic!("expected a shapes segment");
         };
         assert_eq!(vertices.len(), 6);
         for v in vertices {

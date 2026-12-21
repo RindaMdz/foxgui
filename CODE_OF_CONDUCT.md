@@ -1,45 +1,48 @@
-# Kode Etik Kontributor
+# Contributor Code of Conduct
 
-FoxGui ingin menjadi project yang ramah bagi semua orang, termasuk
-pemula yang baru belajar Rust maupun GUI programming.
+FoxGui aims to be a friendly project for everyone, including
+people who are new to Rust or to GUI programming.
 
-## Komitmen kami
+## Our pledge
 
-Kami berkomitmen menciptakan lingkungan yang bebas dari pelecehan bagi
-semua orang, tanpa memandang usia, ukuran tubuh, disabilitas, etnis,
-karakteristik seks, identitas dan ekspresi gender, tingkat pengalaman,
-pendidikan, status sosial-ekonomi, kewarganegaraan, penampilan pribadi,
-ras, agama, atau identitas dan orientasi seksual.
+We are committed to providing a harassment-free environment for
+everyone, regardless of age, body size, disability, ethnicity,
+sex characteristics, gender identity and expression, level of
+experience, education, socio-economic status, nationality,
+personal appearance, race, religion, or sexual identity and
+orientation.
 
-## Perilaku yang diharapkan
+## Expected behavior
 
-- Bersikap ramah, sabar, dan inklusif; ingat bahwa di balik setiap
-  username ada manusia.
-- Memberi dan menerima kritik teknis secara konstruktif, fokus pada
-  kode dan ide, bukan pada orangnya.
-- Menghargai perbedaan pendapat dan pengalaman.
-- Membantu pemula: pertanyaan dasar adalah pertanyaan yang sah.
+- Be friendly, patient, and inclusive; remember there is a person
+  behind every username.
+- Give and receive technical criticism constructively, focusing on
+  the code and the idea, not the person.
+- Respect differing opinions and experience.
+- Help beginners: basic questions are legitimate questions.
 
-## Perilaku yang tidak dapat diterima
+## Unacceptable behavior
 
-- Bahasa atau gambar yang bersifat seksual, dan perhatian seksual
-  dalam bentuk apa pun yang tidak diinginkan.
-- Komentar yang menghina, merendahkan, atau menyerang pribadi maupun
-  politik, serta trolling.
-- Pelecehan publik atau privat.
-- Mempublikasikan informasi pribadi orang lain tanpa izin eksplisit.
-- Perilaku lain yang secara wajar dianggap tidak pantas dalam
-  lingkungan profesional.
+- Sexual language or imagery, and sexual attention of any kind
+  that is not welcome.
+- Insulting, demeaning, or personally or politically attacking
+  comments, and trolling.
+- Public or private harassment.
+- Publishing other people's private information without explicit
+  permission.
+- Other conduct that could reasonably be considered inappropriate
+  in a professional setting.
 
-## Penegakan
+## Enforcement
 
-Maintainer berhak menghapus, menyunting, atau menolak komentar, commit,
-issue, dan pull request yang melanggar kode etik ini, serta memblokir
-kontributor yang berulang kali melanggarnya.
+Maintainers may remove, edit, or reject comments, commits, issues,
+and pull requests that violate this code of conduct, and may block
+contributors who repeatedly violate it.
 
-Laporkan perilaku yang tidak dapat diterima kepada maintainer melalui
-issue tracker repository ini (atau kontak maintainer yang tercantum di
-profil GitHub project). Semua laporan akan ditinjau dengan serius dan
-seadil mungkin.
+Report unacceptable behavior to the maintainers through this
+repository's issue tracker (or the maintainer contact listed on
+the project's GitHub profile). All reports will be reviewed
+seriously and as fairly as possible.
 
-Kode etik ini diadaptasi dari semangat Contributor Covenant.
+This code of conduct is adapted from the spirit of the
+Contributor Covenant.

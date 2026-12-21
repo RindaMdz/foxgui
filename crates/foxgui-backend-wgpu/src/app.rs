@@ -54,7 +54,22 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorIcon, Window, WindowId};
 
 /// Configuration for a FoxGui application window.
+///
+/// `#[non_exhaustive]`: new options may be added without a
+/// breaking change, so this struct cannot be built with a struct
+/// literal outside this crate. Start from [`AppConfig::default`]
+/// and either set its public fields or chain the `with_*`
+/// builder methods:
+///
+/// ```no_run
+/// use foxgui_backend_wgpu::AppConfig;
+///
+/// let config = AppConfig::default()
+///     .with_title("My App")
+///     .with_size(1024.0, 768.0);
+/// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AppConfig {
     /// Window title.
     pub title: String,
@@ -74,6 +89,41 @@ pub struct AppConfig {
     /// smoke tests. Only frames that were actually presented count;
     /// skipped frames (occluded, surface not ready) do not.
     pub max_frames: Option<u64>,
+}
+
+impl AppConfig {
+    /// Sets the window title.
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    /// Sets the initial size of the drawing area in logical pixels.
+    pub fn with_size(mut self, width: f64, height: f64) -> Self {
+        self.size = (width, height);
+        self
+    }
+
+    /// Sets the background color behind the UI
+    /// (sRGB, straight alpha).
+    pub fn with_clear_color(mut self, clear_color: Color) -> Self {
+        self.clear_color = clear_color;
+        self
+    }
+
+    /// Sets the preferred font family name for text; see
+    /// [`AppConfig::font_family`] for the fallback semantics.
+    pub fn with_font_family(mut self, font_family: impl Into<String>) -> Self {
+        self.font_family = Some(font_family.into());
+        self
+    }
+
+    /// Stops automatically after this many presented frames;
+    /// see [`AppConfig::max_frames`].
+    pub fn with_max_frames(mut self, max_frames: u64) -> Self {
+        self.max_frames = Some(max_frames);
+        self
+    }
 }
 
 impl Default for AppConfig {

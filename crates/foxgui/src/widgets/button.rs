@@ -9,7 +9,7 @@ use crate::widget::Widget;
 
 /// A button as a [`Widget`] value, for use with `gui.add(...)`.
 #[derive(Debug, Clone, Copy)]
-#[must_use = "Button tidak menggambar apa pun sampai diserahkan ke gui.add(...)"]
+#[must_use = "Button draws nothing until passed to gui.add(...)"]
 pub struct Button<'a> {
     label: &'a str,
 }
@@ -38,7 +38,7 @@ impl FoxGui {
     /// # Panics
     ///
     /// Panics if another interactive widget with the same Id was
-    /// already built this frame (see the [`crate::id`] module).
+    /// already built this frame (see [`crate::Id`]).
     pub fn button(&mut self, label: &str) -> Response {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);

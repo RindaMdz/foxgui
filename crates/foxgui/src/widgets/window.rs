@@ -9,12 +9,12 @@
 //! # gui.begin_frame(Input::default());
 //! // Begin/end style (as in the README example):
 //! if gui.window("Demo").begin() {
-//!     gui.label("Halo");
+//!     gui.label("Hello");
 //!     gui.window_end();
 //! }
 //! // Closure style (cannot forget to close):
 //! gui.window("Demo 2").show(|gui| {
-//!     gui.label("Halo lagi");
+//!     gui.label("Hello again");
 //! });
 //! # let _ = gui.end_frame();
 //! ```
@@ -76,7 +76,7 @@ const DOUBLE_CLICK_DISTANCE: f32 = 6.0;
 /// dropping it without either draws nothing, so the compiler warns
 /// via `#[must_use]`.
 #[derive(Debug)]
-#[must_use = "WindowBuilder tidak menggambar apa pun sampai begin() atau show() dipanggil"]
+#[must_use = "WindowBuilder draws nothing until begin() or show() is called"]
 pub struct WindowBuilder<'a> {
     gui: &'a mut FoxGui,
     title: String,
@@ -156,7 +156,7 @@ impl<'a> WindowBuilder<'a> {
     /// # let mut gui = FoxGui::new();
     /// # gui.begin_frame(Input::default());
     /// if gui.window("Demo").begin() {
-    ///     gui.label("Halo");
+    ///     gui.label("Hello");
     ///     gui.window_end();
     /// }
     /// # let _ = gui.end_frame();
@@ -166,7 +166,7 @@ impl<'a> WindowBuilder<'a> {
     ///
     /// Panics if called outside a frame, or if another window (or
     /// interactive widget) with the same Id was already built this
-    /// frame (see the [`crate::id`] module).
+    /// frame (see [`crate::Id`]).
     pub fn begin(self) -> bool {
         let Self {
             gui,
@@ -203,7 +203,7 @@ impl<'a> WindowBuilder<'a> {
     ///
     /// Panics if called outside a frame, or if another window (or
     /// interactive widget) with the same Id was already built this
-    /// frame (see the [`crate::id`] module).
+    /// frame (see [`crate::Id`]).
     pub fn show<R>(self, content: impl FnOnce(&mut FoxGui) -> R) -> Option<R> {
         let Self {
             gui,
@@ -305,7 +305,7 @@ impl FoxGui {
         self.assert_frame_active("window_end");
         assert!(
             self.open_window_count() > 0,
-            "FoxGui: window_end tanpa window yang terbuka pada frame ini"
+            "FoxGui: window_end without an open window in this frame"
         );
         self.close_window();
     }

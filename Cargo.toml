@@ -1,5 +1,5 @@
-# Workspace FoxGui: core tanpa dependensi + backend wgpu/winit.
-# Manifest virtual: tidak ada package di root, semua kode hidup di crates/.
+# FoxGui workspace: dependency-free core + wgpu/winit backend.
+# Virtual manifest: no package at the root; all code lives in crates/.
 [workspace]
 members = ["crates/foxgui", "crates/foxgui-backend-wgpu"]
 resolver = "2"
@@ -10,12 +10,13 @@ edition = "2021"
 license = "MIT"
 repository = "https://github.com/RindaMdz/foxgui"
 
-# Versi bersama dikunci di sini agar semua crate konsisten.
-# wgpu 30 dipilih (bukan 31) karena glyphon 0.12 — renderer teks yang
-# dipakai backend — bergantung pada wgpu 30; mencampur wgpu 31 di
-# aplikasi dan wgpu 30 di glyphon akan menghasilkan dua tipe wgpu yang
-# tidak kompatibel. winit 0.30 adalah rilis stabil terakhir yang
-# berpasangan dengan ekosistem wgpu 30/glyphon 0.12.
+# Shared versions are pinned here so every crate stays consistent.
+# wgpu 30 is chosen (not 31) because glyphon 0.12 — the backend's
+# text renderer — depends on wgpu 30; mixing wgpu 31 in an
+# application with wgpu 30 in glyphon would produce two incompatible
+# wgpu type universes. winit 0.30 is the stable release paired with
+# the wgpu 30/glyphon 0.12 ecosystem. Both are public dependencies
+# of the backend and are re-exported from it.
 [workspace.dependencies]
 foxgui = { path = "crates/foxgui", version = "0.2.0" }
 wgpu = "30.0"
@@ -24,5 +25,5 @@ glyphon = "0.12"
 pollster = "0.4"
 
 [profile.release]
-# Library kecil: utamakan keterbacaan dan ukuran wajar, bukan optimasi ekstrem.
+# Small library: favor readability and reasonable size over extreme optimization.
 opt-level = 3

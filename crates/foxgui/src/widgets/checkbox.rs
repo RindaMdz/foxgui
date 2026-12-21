@@ -16,7 +16,7 @@ impl FoxGui {
     /// # Panics
     ///
     /// Panics if another interactive widget with the same Id was
-    /// already built this frame (see the [`crate::id`] module).
+    /// already built this frame (see [`crate::Id`]).
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> Response {
         let (display, _) = split_label(label);
         let text_size = self.measure_text(display);

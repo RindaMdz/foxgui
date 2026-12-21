@@ -75,6 +75,10 @@ pub enum Key {
 
 /// Keyboard modifier state for one frame.
 ///
+/// `#[non_exhaustive]`: new modifier kinds may be added without a
+/// breaking change. Construct with [`Modifiers::new`], the
+/// constants, or `Modifiers::default()` and then set fields.
+///
 /// Backends fill this in from the platform (winit
 /// `ModifiersChanged`, SDL mod state, ...). `command` is the
 /// platform's primary shortcut modifier conceptually — Ctrl on
@@ -82,6 +86,7 @@ pub enum Key {
 /// separately so applications can tell them apart; text editing
 /// treats either as the shortcut modifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub struct Modifiers {
     /// Shift is held.
     pub shift: bool,
@@ -94,6 +99,16 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
+    /// Modifier state from the four individual keys.
+    pub const fn new(shift: bool, ctrl: bool, alt: bool, super_key: bool) -> Self {
+        Self {
+            shift,
+            ctrl,
+            alt,
+            super_key,
+        }
+    }
+
     /// No modifiers held.
     pub const NONE: Self = Self {
         shift: false,
