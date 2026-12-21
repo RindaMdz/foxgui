@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Text selection in `text_input`**: Shift+arrows and
+  Shift+Home/End extend the selection by grapheme cluster,
+  Ctrl/Cmd+A selects all, dragging in the field selects,
+  double-click selects a word, Shift+click extends, and a plain
+  click clears the selection. Typing, Backspace, and Delete
+  replace/remove the selection as a whole; plain arrows collapse
+  it to the correct end. The highlight is drawn behind the text
+  in the new `Colors::selection` color, and
+  `Response::has_selection` reports it. New input plumbing:
+  `Input::modifiers` (`Modifiers`: shift/ctrl/alt/super, filled by
+  the winit backend from `ModifiersChanged`) and `Key::A`.
+  Clipboard and IME are still to come.
+
 - **Grapheme-cluster text cursor** (decision S3): `text_input`
   arrows, Backspace, and Delete move/remove whole grapheme
   clusters (combining accents, ZWJ emoji, flags, skin tones,

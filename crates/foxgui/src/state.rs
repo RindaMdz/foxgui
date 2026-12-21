@@ -117,6 +117,16 @@ pub(crate) struct WindowFrame {
     pub scrollbar_active: bool,
 }
 
+/// Persistent editing state of one text input: cursor and
+/// selection anchor, both byte indices snapped to grapheme-cluster
+/// boundaries. The selection is the range between `anchor` and
+/// `cursor`; it is empty when they are equal.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TextEditState {
+    pub cursor: usize,
+    pub anchor: usize,
+}
+
 /// All internal [`crate::FoxGui`] state. There is no global state:
 /// each `FoxGui` instance has its own `GuiState`.
 #[derive(Debug, Default)]
@@ -127,8 +137,11 @@ pub(crate) struct GuiState {
     pub active: Option<Id>,
     /// The widget holding keyboard focus.
     pub focused: Option<Id>,
-    /// Cursor position (byte index) per text input.
-    pub text_cursors: HashMap<Id, usize>,
+    /// Cursor + selection anchor per text input.
+    pub text_edits: HashMap<Id, TextEditState>,
+    /// Last text-field press, for double-click word selection:
+    /// (field id, elapsed time, mouse position).
+    pub last_text_press: Option<(Id, f32, Vec2)>,
     /// Position and scroll per window.
     pub windows: HashMap<Id, WindowState>,
     /// Drag offset when a window title bar starts being dragged
@@ -189,7 +202,7 @@ impl GuiState {
                 .is_some_and(|seen| frame.saturating_sub(*seen) <= STATE_RETENTION_FRAMES)
         };
         self.windows.retain(|id, _| retained(id));
-        self.text_cursors.retain(|id, _| retained(id));
+        self.text_edits.retain(|id, _| retained(id));
         self.last_seen
             .retain(|_, seen| frame.saturating_sub(*seen) <= STATE_RETENTION_FRAMES);
     }
@@ -247,18 +260,24 @@ mod tests {
                 content_height: 0.0,
             },
         );
-        state.text_cursors.insert(window, 3);
+        state.text_edits.insert(
+            window,
+            TextEditState {
+                cursor: 3,
+                anchor: 3,
+            },
+        );
         state.mark_seen(window, 1);
 
         // Still within the retention period: kept.
         state.end_frame_cleanup(1 + STATE_RETENTION_FRAMES);
         assert!(state.windows.contains_key(&window));
-        assert!(state.text_cursors.contains_key(&window));
+        assert!(state.text_edits.contains_key(&window));
 
         // Past the retention period: cleared, including the last-seen record.
         state.end_frame_cleanup(2 + STATE_RETENTION_FRAMES);
         assert!(!state.windows.contains_key(&window));
-        assert!(!state.text_cursors.contains_key(&window));
+        assert!(!state.text_edits.contains_key(&window));
         assert!(!state.last_seen.contains_key(&window));
     }
 }

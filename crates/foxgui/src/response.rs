@@ -24,6 +24,7 @@ pub struct Response {
     clicked: bool,
     changed: bool,
     focused: bool,
+    has_selection: bool,
 }
 
 impl Response {
@@ -35,6 +36,7 @@ impl Response {
             clicked: false,
             changed: false,
             focused: false,
+            has_selection: false,
         }
     }
 
@@ -52,6 +54,10 @@ impl Response {
 
     pub(crate) fn set_focused(&mut self, value: bool) {
         self.focused = value;
+    }
+
+    pub(crate) fn set_has_selection(&mut self, value: bool) {
+        self.has_selection = value;
     }
 
     /// This widget's Id.
@@ -82,5 +88,11 @@ impl Response {
     /// The widget holds keyboard focus (e.g. an active text input).
     pub fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// The widget currently has a non-empty text selection
+    /// (text inputs; always `false` for other widgets).
+    pub fn has_selection(&self) -> bool {
+        self.has_selection
     }
 }

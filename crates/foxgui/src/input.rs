@@ -69,6 +69,53 @@ pub enum Key {
     Tab,
     /// Space.
     Space,
+    /// The `A` key (used with Ctrl/Cmd for select-all in text fields).
+    A,
+}
+
+/// Keyboard modifier state for one frame.
+///
+/// Backends fill this in from the platform (winit
+/// `ModifiersChanged`, SDL mod state, ...). `command` is the
+/// platform's primary shortcut modifier conceptually — Ctrl on
+/// Windows/Linux, Cmd (Super) on macOS — but both are reported
+/// separately so applications can tell them apart; text editing
+/// treats either as the shortcut modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Modifiers {
+    /// Shift is held.
+    pub shift: bool,
+    /// Ctrl is held.
+    pub ctrl: bool,
+    /// Alt / Option is held.
+    pub alt: bool,
+    /// Super / Cmd / Windows key is held.
+    pub super_key: bool,
+}
+
+impl Modifiers {
+    /// No modifiers held.
+    pub const NONE: Self = Self {
+        shift: false,
+        ctrl: false,
+        alt: false,
+        super_key: false,
+    };
+    /// Only Shift held.
+    pub const SHIFT: Self = Self {
+        shift: true,
+        ..Self::NONE
+    };
+    /// Only Ctrl held.
+    pub const CTRL: Self = Self {
+        ctrl: true,
+        ..Self::NONE
+    };
+
+    /// Whether a shortcut modifier (Ctrl or Super/Cmd) is held.
+    pub fn command(&self) -> bool {
+        self.ctrl || self.super_key
+    }
 }
 
 /// An input snapshot for one frame.
@@ -110,6 +157,12 @@ pub struct Input {
     pub keys_down: Vec<Key>,
     /// Text characters typed on this frame.
     pub text_input: String,
+    /// Keyboard modifiers held on this frame (Shift/Ctrl/Alt/Super).
+    ///
+    /// Backends must not also report shortcut keystrokes as typed
+    /// text: with Ctrl/Cmd held, `text_input` should not contain
+    /// the shortcut letter (see `docs/backend-contract.md`).
+    pub modifiers: Modifiers,
     /// Duration of the previous frame in seconds.
     pub delta_time: f32,
     /// Drawing area size in logical pixels.
@@ -144,6 +197,7 @@ impl Input {
             keys_pressed: Vec::new(),
             keys_down: Vec::new(),
             text_input: String::new(),
+            modifiers: Modifiers::NONE,
             delta_time: 1.0 / 60.0,
             window_size,
             pixels_per_point: 1.0,
@@ -210,6 +264,14 @@ impl Input {
     /// Return the same input with given typed text.
     pub fn with_text_input(mut self, text: impl Into<String>) -> Self {
         self.text_input = text.into();
+        self
+    }
+
+    /// Return the same input with given keyboard modifiers.
+    /// Useful for backends and tests:
+    /// `Input::default().with_modifiers(Modifiers::SHIFT)`.
+    pub fn with_modifiers(mut self, modifiers: Modifiers) -> Self {
+        self.modifiers = modifiers;
         self
     }
 

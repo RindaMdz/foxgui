@@ -187,7 +187,8 @@ cargo test --workspace
   measurement) in
   [`docs/backend-contract.md`](docs/backend-contract.md) and
   implemented by the wgpu + winit backend.
-- Single-line text input without selection, clipboard, or IME.
+- Single-line text input with selection (Shift+arrows, drag,
+  double-click word, Ctrl/Cmd+A), but without clipboard or IME yet.
   The cursor moves and deletes by grapheme cluster (combining
   accents, ZWJ emoji, flags, skin tones, keycaps, CRLF) using a
   small home-grown segmentation in the core — a practical subset

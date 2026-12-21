@@ -178,7 +178,8 @@ cargo test --workspace
   semantik draw command, guard lifecycle, pengukuran teks) di
   [`docs/backend-contract.md`](docs/backend-contract.md) dan
   diimplementasikan backend wgpu + winit.
-- Input teks satu baris tanpa seleksi, clipboard, atau IME. Kursor
+- Input teks satu baris dengan seleksi (Shift+panah, drag,
+  klik ganda kata, Ctrl/Cmd+A), tetapi belum ada clipboard/IME. Kursor
   bergerak dan menghapus per grapheme cluster (aksen gabungan, emoji
   ZWJ, bendera, skin tone, keycap, CRLF) memakai segmentasi praktis
   buatan sendiri di core — subset UAX #29, bukan implementasi penuh,

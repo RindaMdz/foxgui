@@ -206,6 +206,11 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
   terdekat dan mengabaikan yang tidak ada padanannya).
 - `text_input`: karakter yang benar-benar diketik frame ini, sudah
   memperhitungkan layout keyboard/IME oleh platform.
+- `modifiers`: keadaan Shift/Ctrl/Alt/Super frame ini
+  (`Modifiers`). Backend mengisinya dari event modifier platform
+  dan **tidak** melaporkan ketikan shortcut (Ctrl/Cmd+huruf)
+  sebagai `text_input`; core memakai Shift untuk memperluas
+  seleksi teks dan Ctrl/Super+A (`Key::A`) untuk pilih semua.
 - `delta_time`: detik sejak frame sebelumnya.
 - `wants_mouse_input()` / `wants_keyboard_input()` dibaca **setelah**
   `end_frame` untuk memutuskan routing event berikutnya: bila `true`,

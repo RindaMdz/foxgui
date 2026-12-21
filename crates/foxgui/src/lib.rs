@@ -92,7 +92,7 @@ pub use context::FoxGui;
 pub use draw::{DrawCommand, DrawData, DrawList, DrawSummary, MouseCursor};
 pub use geometry::{Rect, Vec2};
 pub use id::Id;
-pub use input::{Input, Key, MouseButton};
+pub use input::{Input, Key, Modifiers, MouseButton};
 pub use response::Response;
 pub use style::{Color, Colors, Style};
 pub use text::{ApproxTextMeasurer, TextMeasurer};

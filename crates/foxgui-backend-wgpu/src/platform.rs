@@ -11,7 +11,7 @@
 //! text, new keys) while preserving the ongoing state
 //! (mouse position, held buttons, size, scale).
 
-use foxgui::{Input, Key, Vec2};
+use foxgui::{Input, Key, Modifiers, Vec2};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -47,6 +47,7 @@ pub fn map_key(code: KeyCode) -> Option<Key> {
         KeyCode::Escape => Key::Escape,
         KeyCode::Tab => Key::Tab,
         KeyCode::Space => Key::Space,
+        KeyCode::KeyA => Key::A,
         _ => return None,
     })
 }
@@ -94,6 +95,7 @@ pub struct InputAccumulator {
     scroll_delta: Vec2,
     keys_pressed: Vec<Key>,
     keys_down: Vec<Key>,
+    modifiers: Modifiers,
     text_input: String,
     window_size_logical: Vec2,
     pixels_per_point: f32,
@@ -116,6 +118,7 @@ impl InputAccumulator {
             scroll_delta: Vec2::ZERO,
             keys_pressed: Vec::new(),
             keys_down: Vec::new(),
+            modifiers: Modifiers::NONE,
             text_input: String::new(),
             window_size_logical: Vec2::new(800.0, 600.0),
             pixels_per_point: 1.0,
@@ -180,6 +183,16 @@ impl InputAccumulator {
                 self.scroll_delta = self.scroll_delta + core;
                 true
             }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let state = modifiers.state();
+                self.modifiers = Modifiers {
+                    shift: state.shift_key(),
+                    ctrl: state.control_key(),
+                    alt: state.alt_key(),
+                    super_key: state.super_key(),
+                };
+                true
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 self.handle_key_event(event);
                 true
@@ -202,6 +215,7 @@ impl InputAccumulator {
                 // the middle of a drag/typing.
                 self.mouse_down = [false; 3];
                 self.keys_down.clear();
+                self.modifiers = Modifiers::NONE;
                 true
             }
             _ => false,
@@ -226,7 +240,8 @@ impl InputAccumulator {
                 }
             }
         }
-        if event.state == ElementState::Pressed {
+        // Shortcut keystrokes (Ctrl/Cmd+...) are not typed text.
+        if event.state == ElementState::Pressed && !self.modifiers.command() {
             if let Some(text) = &event.text {
                 // Control characters (Enter, Tab, Backspace, Escape)
                 // are already represented by keys_pressed; do not put them in
@@ -254,6 +269,7 @@ impl InputAccumulator {
         input.scroll_delta = self.scroll_delta;
         input.keys_pressed = std::mem::take(&mut self.keys_pressed);
         input.keys_down = self.keys_down.clone();
+        input.modifiers = self.modifiers;
         input.text_input = std::mem::take(&mut self.text_input);
         input.delta_time = if delta_time.is_finite() && delta_time > 0.0 {
             delta_time
@@ -290,7 +306,7 @@ mod tests {
         assert_eq!(map_key(KeyCode::Enter), Some(Key::Enter));
         assert_eq!(map_key(KeyCode::NumpadEnter), Some(Key::Enter));
         assert_eq!(map_key(KeyCode::Space), Some(Key::Space));
-        assert_eq!(map_key(KeyCode::KeyA), None);
+        assert_eq!(map_key(KeyCode::KeyA), Some(Key::A));
         assert_eq!(map_key(KeyCode::F1), None);
     }
 

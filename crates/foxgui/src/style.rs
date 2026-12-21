@@ -111,6 +111,8 @@ pub struct Colors {
     pub separator: Color,
     /// Window and field border color.
     pub border: Color,
+    /// Text selection highlight (drawn behind selected text).
+    pub selection: Color,
 }
 
 impl Default for Colors {
@@ -128,6 +130,7 @@ impl Default for Colors {
             accent: Color::rgb(110, 160, 255),
             separator: Color::rgba(255, 255, 255, 60),
             border: Color::rgba(255, 255, 255, 40),
+            selection: Color::rgba(110, 160, 255, 90),
         }
     }
 }

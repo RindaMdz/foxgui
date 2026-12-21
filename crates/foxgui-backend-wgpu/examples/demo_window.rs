@@ -10,6 +10,8 @@
 //! with the mouse wheel or its scrollbar. Clicking a checkbox
 //! label toggles it, a text-input label focuses it, and a slider
 //! label only focuses it (drag the track to change the value).
+//! In the text field, drag or Shift+arrows to select text,
+//! double-click selects a word, and Ctrl/Cmd+A selects all.
 //!
 //! For a headless smoke test (for example under Xvfb), set
 //! `FOXGUI_DEMO_FRAMES=30` so the demo exits by itself after
@@ -45,6 +47,7 @@ fn main() {
                     gui.label("Hello from FoxGui! Drag the title bar to move.");
                     gui.label("Right chevron / double-click title: collapse.");
                     gui.label("Drag the right edge, bottom edge, or corner: resize.");
+                    gui.label("Text field: drag / Shift+arrows / Ctrl+A selects.");
                     gui.separator();
 
                     if gui.button("Click me").clicked() {
