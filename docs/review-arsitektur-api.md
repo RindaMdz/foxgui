@@ -42,6 +42,38 @@ Temuan sedang/rendah di bawah juga belum disentuh, kecuali yang
 terselesaikan sebagai efek samping K1–K4 (GC state pada S4 dan
 semantik `wants_*` pada S10 sebagian).
 
+## Status Tahap 1: kontrak backend + guard lifecycle (2026-12-21)
+
+Rinda menyetujui Tahap 1. Temuan **S1 dan S7 selesai** pada
+2026-12-21, mengikuti rekomendasi D1 (opsi A), D4 (opsi A), dan D5
+(opsi A/C) dokumen ini:
+
+- **S1 — selesai.** Guard lifecycle kini `assert!` di semua build
+  (widget di luar frame, `begin_frame` ganda, `end_frame` tanpa
+  `begin_frame`, `window_end` tanpa window terbuka, `pop_id`/layout
+  tak seimbang atau arah tak berpasangan panic dengan pesan jelas);
+  `WindowBuilder`, `Button`, `Label` adalah `#[must_use]`; kontrak
+  `begin() == false` didefinisikan (tidak ada yang didorong,
+  `window_end` tidak boleh dipanggil) dan pola contoh resmi tetap
+  benar. Doc comment `end_frame` yang dulu tidak sesuai kode sudah
+  diluruskan pada perbaikan K1. Test: `tests/backend_contract.rs`.
+- **S7 — selesai.** Kontrak backend tertulis lengkap di
+  `docs/backend-contract.md`: koordinat piksel logis + DPI
+  (`pixels_per_point` di `Input`/`DrawData`, disanitasi, pembagian
+  kerja core vs backend eksplisit), warna sRGB alpha lurus
+  (+ `Color::to_linear_f32_array`), border di dalam rect, rounding
+  di-clamp, line butt cap, teks kotak baris dengan baseline milik
+  backend, clip efektif (dari K3), dan `#[non_exhaustive]` pada
+  `DrawCommand`/`Key`/`MouseButton`/`Input`/`DrawData`/`DrawSummary`.
+  Trait `TextMeasurer` (D4) terpasang dan dipakai seluruh widget,
+  dengan `ApproxTextMeasurer` sebagai default. Yang sengaja ditunda
+  ke prototipe backend (tahap 2) sesuai D5: texture/image, mesh,
+  identitas font — penambahannya aman lewat `#[non_exhaustive]`.
+
+Keputusan yang masih menunggu Rinda setelah Tahap 1: D2 (gaya window
+utama), D8 (bahasa dokumentasi), dan grapheme/Unicode (S3). Temuan
+sedang lain (S2–S6, S8–S11) belum disentuh.
+
 ## Syarat sukses review ini
 
 - [x] Batas modul, ergonomi API, kebenaran perilaku, dan kualitas
@@ -207,7 +239,7 @@ dengan aritmetika `i64`/`f64` atau dokumentasikan batas presisinya.
 
 ### Sedang — utang ergonomi/kontrak yang membesar bila ditunda
 
-**S1. Penyalahgunaan lifecycle hanya dijaga `debug_assert`.**
+**S1. Penyalahgunaan lifecycle hanya dijaga `debug_assert`.** ✅ *Selesai pada Tahap 1 (2026-12-21); lihat status di atas.*
 Widget yang dipanggil di luar frame tidak error: `ensure_layout()`
 diam-diam membuat layout/id/clip stack (`src/context.rs:356-371`),
 sehingga `gui.button(...)` sebelum `begin_frame` "berhasil" dan gambarnya
@@ -295,7 +327,7 @@ maksimum karena rasio dihitung dari posisi mouse terhadap track
 (terbukti). Hover juga menyala di atas label. Pisahkan rect interaksi
 (track/field) dari rect layout.
 
-**S7. Kontrak backend belum lengkap untuk wgpu/font nyata.**
+**S7. Kontrak backend belum lengkap untuk wgpu/font nyata.** ✅ *Selesai pada Tahap 1 (2026-12-21); lihat status di atas.*
 Yang belum terdefinisi dan akan ditanyakan backend pertama:
 skala DPI (`pixels_per_point` tidak ada di `Input`/`DrawData` — semua
 "piksel logis" tanpa cara mengonversi); ruang warna (sRGB atau linear?

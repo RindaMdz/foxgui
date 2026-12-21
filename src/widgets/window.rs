@@ -32,8 +32,11 @@ const DEFAULT_SIZE: Vec2 = Vec2::new(340.0, 260.0);
 const SCROLL_PIXELS_PER_UNIT: f32 = 24.0;
 
 /// Builder window yang dikembalikan [`FoxGui::window`].
-/// Dikonsumsi oleh [`WindowBuilder::begin`] atau [`WindowBuilder::show`].
+/// Dikonsumsi oleh [`WindowBuilder::begin`] atau [`WindowBuilder::show`];
+/// membuangnya tanpa salah satu dari keduanya tidak menggambar apa pun,
+/// jadi compiler memperingatkan lewat `#[must_use]`.
 #[derive(Debug)]
+#[must_use = "WindowBuilder tidak menggambar apa pun sampai begin() atau show() dipanggil"]
 pub struct WindowBuilder<'a> {
     gui: &'a mut FoxGui,
     title: String,
@@ -57,8 +60,29 @@ impl<'a> WindowBuilder<'a> {
     }
 
     /// Membuka window. Mengembalikan `true` bila konten harus digambar
-    /// (selalu `true` pada MVP; disiapkan untuk collapse/close nanti).
-    /// Imbangi dengan [`FoxGui::window_end`].
+    /// (selalu `true` saat ini; disiapkan untuk collapse/close nanti).
+    ///
+    /// **Kontrak `false`** (mengikat sejak sekarang, sebelum ada jalur
+    /// yang mengembalikannya): `false` berarti window tidak dibuka —
+    /// tidak ada layout, clip, scope ID, atau state window yang
+    /// didorong, konten tidak boleh digambar, dan
+    /// [`FoxGui::window_end`] **tidak boleh** dipanggil. Karena itu pola
+    /// resmi menaruh `window_end()` *di dalam* `if begin() { ... }`:
+    ///
+    /// ```no_run
+    /// # use foxgui::{FoxGui, Input};
+    /// # let mut gui = FoxGui::new();
+    /// # gui.begin_frame(Input::default());
+    /// if gui.window("Demo").begin() {
+    ///     gui.label("Halo");
+    ///     gui.window_end();
+    /// }
+    /// # let _ = gui.end_frame();
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// Panic bila dipanggil di luar frame.
     pub fn begin(self) -> bool {
         let Self {
             gui,
@@ -70,6 +94,14 @@ impl<'a> WindowBuilder<'a> {
     }
 
     /// Membuka window, menjalankan closure konten, lalu menutupnya.
+    ///
+    /// Mengembalikan hasil closure, atau `None` bila window tidak
+    /// dibuka (`begin()` mengembalikan `false`; closure tidak
+    /// dijalankan dan tidak ada yang perlu ditutup).
+    ///
+    /// # Panics
+    ///
+    /// Panic bila dipanggil di luar frame.
     pub fn show<R>(self, content: impl FnOnce(&mut FoxGui) -> R) -> Option<R> {
         let Self {
             gui,
@@ -98,12 +130,21 @@ impl FoxGui {
         }
     }
 
-    /// Menutup window terakhir yang dibuka dengan `begin()`.
+    /// Menutup window terakhir yang dibuka dengan `begin()` yang
+    /// mengembalikan `true`.
+    ///
+    /// # Panics
+    ///
+    /// Panic di luar frame, atau bila tidak ada window yang sedang
+    /// terbuka pada frame ini (termasuk setelah `begin()` yang
+    /// mengembalikan `false` — lihat kontraknya di
+    /// [`WindowBuilder::begin`]).
     pub fn window_end(&mut self) {
-        if self.pop_window_context().is_none() {
-            debug_assert!(false, "window_end tanpa window yang terbuka");
-            return;
-        }
+        self.assert_frame_active("window_end");
+        assert!(
+            self.pop_window_context().is_some(),
+            "FoxGui: window_end tanpa window yang terbuka pada frame ini"
+        );
         self.pop_layout_frame();
         self.pop_clip();
         self.pop_id();

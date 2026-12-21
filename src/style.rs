@@ -6,7 +6,17 @@
 
 use crate::geometry::Vec2;
 
-/// Warna RGBA 8-bit per kanal.
+/// Warna RGBA 8-bit per kanal, dalam ruang warna **sRGB** dengan
+/// alpha **lurus** (straight, bukan premultiplied).
+///
+/// Artinya: kanal `r`/`g`/`b` adalah nilai ter-encode sRGB seperti
+/// warna web/CSS, dan tidak dikalikan alpha. Backend yang merender ke
+/// target sRGB dapat memakainya apa adanya; backend dengan pipeline
+/// linear harus mengonversi RGB ke linear (lihat
+/// [`Color::to_linear_f32_array`]) dan membiarkan alpha apa adanya.
+/// Blending yang diharapkan adalah src-alpha standar
+/// (`src.rgb * src.a + dst.rgb * (1 - src.a)`) dalam urutan gambar.
+/// Kontrak lengkapnya ada di `docs/backend-contract.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
     /// Kanal merah.
@@ -37,13 +47,40 @@ impl Color {
         Self { r, g, b, a }
     }
 
-    /// Representasi `[r, g, b, a]` sebagai float `0.0..=1.0`,
-    /// format yang umum dibutuhkan backend GPU.
+    /// Representasi `[r, g, b, a]` sebagai float `0.0..=1.0`.
+    ///
+    /// RGB tetap **ter-encode sRGB** (tanpa konversi gamma) dan alpha
+    /// lurus, persis seperti nilai kanal asalnya. Untuk pipeline
+    /// linear gunakan [`Color::to_linear_f32_array`].
     pub fn to_f32_array(self) -> [f32; 4] {
         [
             f32::from(self.r) / 255.0,
             f32::from(self.g) / 255.0,
             f32::from(self.b) / 255.0,
+            f32::from(self.a) / 255.0,
+        ]
+    }
+
+    /// Representasi `[r, g, b, a]` float dengan RGB dikonversi dari
+    /// sRGB ke **linear** (fungsi transfer sRGB standar), alpha lurus
+    /// apa adanya di `0.0..=1.0`.
+    ///
+    /// Ini bentuk yang dibutuhkan backend GPU dengan framebuffer
+    /// linear/sRGB: warna di-blend dalam ruang linear, lalu perangkat
+    /// meng-encode hasilnya kembali ke sRGB saat menampilkan.
+    pub fn to_linear_f32_array(self) -> [f32; 4] {
+        fn srgb_to_linear(channel: u8) -> f32 {
+            let c = f32::from(channel) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        [
+            srgb_to_linear(self.r),
+            srgb_to_linear(self.g),
+            srgb_to_linear(self.b),
             f32::from(self.a) / 255.0,
         ]
     }

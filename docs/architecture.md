@@ -51,7 +51,8 @@ Platform (winit/SDL/OS)          Aplikasi Anda
    (rect, lingkaran, garis, teks, clip) dalam urutan daftar.
 ```
 
-Tiga kontrak yang memisahkan core dari dunia luar:
+Tiga kontrak yang memisahkan core dari dunia luar (persisnya di
+[`backend-contract.md`](backend-contract.md)):
 
 - **`Input`** — snapshot satu frame dari platform: mouse, keyboard,
   teks yang diketik, scroll, delta time, ukuran area gambar.
@@ -66,6 +67,8 @@ list. Contoh di `examples/` melakukan hal yang sama secara headless.
 
 ## Tanggung jawab modul
 
+- **`text`** — trait `TextMeasurer`: titik suntik metrik font backend;
+  bawaan core adalah `ApproxTextMeasurer` (aproksimasi deterministik).
 - **`context`** — `FoxGui`: lifecycle frame, input aktif, style aktif,
   ID stack, layout stack, clip stack, draw list, dan logika interaksi
   bersama (hover/tekan/klik). Satu instance = satu GUI; tanpa global state.
@@ -151,18 +154,41 @@ di-clamp. `slider_int` dihitung dengan aritmetika integer/`f64` (bukan
 lewat `f32`), sehingga nilai di atas 2^24 tidak berubah diam-diam tanpa
 interaksi.
 
-## Pengukuran teks: placeholder yang jujur
+## Pengukuran teks: trait `TextMeasurer`
 
-Core belum memiliki font. `FoxGui::measure_text` memperkirakan lebar
-teks sebagai `0.6 * font_size` per karakter (`0.35` untuk spasi) dan
-tinggi sama dengan `font_size`. Ini deterministik dan cukup untuk layout
-MVP, tetapi **tidak akurat** untuk font nyata.
+Core belum memiliki font, jadi pengukuran diabstraksikan di balik trait
+`TextMeasurer` (modul `text`, keputusan D4 review arsitektur). Bawaan
+core adalah `ApproxTextMeasurer`: lebar `0.6 * font_size` per karakter
+(`0.35` untuk spasi), tinggi sama dengan `font_size` — deterministik
+dan cukup untuk layout MVP, tetapi **tidak akurat** untuk font nyata;
+jangan mengandalkan lebarnya untuk keselarasan piksel-sempurna.
 
-Ketika backend font ditambahkan, pengukuran harus berasal dari metrik
-font sebenarnya (font atlas). Rencana evolusinya: backend menyerahkan
-kemampuan ukur teks ke core (mis. trait `TextMeasurer` yang dipasang ke
-`FoxGui`), tanpa mengubah API widget. Sampai saat itu, jangan
-mengandalkan lebar teks FoxGui untuk keselarasan piksel-sempurna.
+Backend font memasang metrik sebenarnya sekali lewat
+`gui.set_text_measurer(...)` dan seluruh widget langsung memakainya,
+tanpa perubahan API widget. Measurer disimpan sebagai trait object
+(`Box<dyn TextMeasurer + Send>`) agar tipe font backend tidak merembet
+menjadi parameter generik `FoxGui`; closure `Fn(&str, f32) -> Vec2`
+juga memenuhi trait. Kontrak hasil ukur (advance width + tinggi kotak
+baris) dan kewajiban backend ada di `backend-contract.md` butir 6.
+
+## Kontrak backend & guard lifecycle (Tahap 1)
+
+Kontrak persis core↔backend dikunci di `backend-contract.md`:
+koordinat piksel logis asal kiri-atas dengan `pixels_per_point` untuk
+DPI (backend platform membagi event fisik menjadi logis, core tidak
+mengalikan apa pun, renderer mengalikan geometri logis menjadi fisik
+tepat satu kali), warna sRGB alpha lurus, semantik
+border-di-dalam-rect/rounding/line butt-cap/teks kotak baris, clip
+efektif, dan `#[non_exhaustive]` pada enum/struct yang akan berkembang
+(`DrawCommand`, `Key`, `MouseButton`, `Input`, `DrawData`,
+`DrawSummary`).
+
+Penyalahgunaan lifecycle (widget di luar frame, `begin_frame` ganda,
+`end_frame`/`window_end`/`pop_id`/layout tak seimbang) panic dengan
+pesan jelas di semua build (keputusan D1), `WindowBuilder`/`Button`/
+`Label` adalah `#[must_use]`, dan kontrak `begin() == false`
+didefinisikan: tidak ada yang didorong dan `window_end` tidak boleh
+dipanggil.
 
 ## Scroll
 

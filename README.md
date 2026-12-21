@@ -112,7 +112,9 @@ foxgui/
 ├── CHANGELOG.md
 ├── CODE_OF_CONDUCT.md
 ├── docs/
-│   └── architecture.md
+│   ├── architecture.md
+│   ├── backend-contract.md # kontrak persis untuk penulis backend
+│   └── review-arsitektur-api.md
 ├── examples/
 │   ├── hello_world.rs      # satu window, label, tombol (headless)
 │   ├── basic_widgets.rs    # semua widget dasar
@@ -124,6 +126,7 @@ foxgui/
 │   ├── id.rs               # identitas widget + pemisah ##
 │   ├── layout.rs           # mesin layout berbasis kursor
 │   ├── style.rs            # warna & parameter gaya
+│   ├── text.rs             # trait TextMeasurer (metrik font backend)
 │   ├── state.rs            # state interaksi antar-frame
 │   ├── response.rs         # hasil interaksi widget
 │   ├── draw.rs             # draw command & draw list
@@ -151,9 +154,14 @@ cargo test
 - **Belum ada backend.** Langkah berikutnya: crate backend
   `foxgui-backend-wgpu` + integrasi winit yang menerjemahkan event ke
   `Input` dan menggambar `DrawData`.
-- **Pengukuran teks adalah aproksimasi** deterministik berbasis ukuran
-  font (lihat `FoxGui::measure_text`), placeholder sampai ada font
-  metrics/atlas sungguhan di backend.
+- **Pengukuran teks bawaan adalah aproksimasi** deterministik berbasis
+  ukuran font, placeholder sampai backend memasang metrik font
+  sebenarnya lewat trait `TextMeasurer`
+  (`gui.set_text_measurer(...)`); seluruh widget sudah memakainya.
+- **Kontrak backend sudah dikunci** (koordinat/DPI, warna sRGB,
+  semantik draw command, guard lifecycle) di
+  [`docs/backend-contract.md`](docs/backend-contract.md), siap diuji
+  prototipe backend wgpu + winit berikutnya.
 - Input teks satu baris tanpa seleksi, clipboard, atau IME.
 - Belum ada: collapse/close window, resize window, menu, tabel, docking,
   multi-line text, dan aksesibilitas.

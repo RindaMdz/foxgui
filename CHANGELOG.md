@@ -6,6 +6,42 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- **Kontrak backend tertulis** di `docs/backend-contract.md` (Tahap 1,
+  menindaklanjuti S7/D5 review arsitektur): koordinat piksel logis
+  asal kiri-atas, pembagian kerja DPI, ruang warna sRGB dengan alpha
+  lurus, semantik border/rounding/line/teks/clip, urutan gambar, dan
+  aturan evolusi API.
+- `Input::pixels_per_point` (default `1.0`, disanitasi core) dan
+  `DrawData::pixels_per_point`: backend mengonversi event fisik ke
+  logis, core tidak mengalikan geometri apa pun, renderer mengalikan
+  geometri logis menjadi fisik tepat satu kali.
+- Trait `TextMeasurer` + `ApproxTextMeasurer` (modul `text`):
+  backend font memasang metrik sebenarnya lewat
+  `FoxGui::set_text_measurer` (closure juga diterima) dan seluruh
+  widget memakainya; aproksimasi bawaan tetap menjadi default.
+  `FoxGui::measure_text_at` untuk pengukuran pada ukuran tertentu.
+- `Color::to_linear_f32_array` untuk pipeline linear; dokumentasi
+  `Color` kini menegaskan sRGB + alpha lurus.
+
+### Diubah
+
+- `DrawCommand`, `Key`, dan `MouseButton` kini `#[non_exhaustive]`:
+  kode yang `match` enum ini wajib lengan wildcard `_` (backend
+  mengabaikan varian yang belum dikenalnya).
+- `Input`, `DrawData`, dan `DrawSummary` kini `#[non_exhaustive]`:
+  `Input` dikonstruksi dari `Input::default()`/`Input::new(...)` lalu
+  field-nya diubah, bukan struct literal. Ini memungkinkan field baru
+  ditambahkan tanpa breaking change berikutnya.
+- **Guard lifecycle ditegakkan di semua build** (S1/D1): widget di
+  luar frame, `begin_frame` ganda, `end_frame` tanpa `begin_frame`,
+  `window_end` tanpa window terbuka, dan `pop_id`/layout yang tidak
+  seimbang kini panic dengan pesan jelas, bukan hanya `debug_assert`.
+  `WindowBuilder`, `Button`, dan `Label` kini `#[must_use]`, dan
+  kontrak `begin() == false` didefinisikan (tidak ada yang didorong,
+  `window_end` tidak boleh dipanggil).
+
 ### Diperbaiki
 
 - Empat temuan kritis review arsitektur/API
@@ -27,7 +63,7 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
     `slider_int` memakai aritmetika integer/`f64` sehingga nilai di
     atas 2^24 tidak berubah diam-diam tanpa interaksi.
 
-### Ditambahkan
+### Ditambahkan (perbaikan kritis)
 
 - `Rect::intersection` untuk irisan dua rect (dasar clipping bersarang).
 

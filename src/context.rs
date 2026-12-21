@@ -13,6 +13,7 @@ use crate::layout::{Direction, LayoutFrame};
 use crate::response::Response;
 use crate::state::GuiState;
 use crate::style::Style;
+use crate::text::{sanitize_font_size, sanitize_measured, ApproxTextMeasurer, TextMeasurer};
 
 /// Konteks utama FoxGui.
 ///
@@ -22,9 +23,20 @@ use crate::style::Style;
 /// 2. Panggil widget (`label`, `button`, `window`, ...). Widget langsung
 ///    mengembalikan [`Response`]; aplikasi bereaksi saat itu juga.
 /// 3. [`FoxGui::end_frame`] menghasilkan [`DrawData`] untuk backend.
-#[derive(Debug)]
+///
+/// Urutan ini ditegakkan di semua build (keputusan D1 review
+/// arsitektur): memanggil widget/layout di luar frame, `begin_frame`
+/// ganda, atau `end_frame` tanpa `begin_frame` adalah panic dengan
+/// pesan yang jelas, bukan diam-diam salah. Query murni
+/// ([`FoxGui::style`], [`FoxGui::measure_text`],
+/// [`FoxGui::wants_mouse_input`], dst.) tetap boleh dipanggil kapan pun.
 pub struct FoxGui {
     style: Style,
+    /// Measurer teks kustom dari backend; `None` = aproksimasi bawaan
+    /// tanpa alokasi. Trait object dipilih agar tipe font backend tidak
+    /// merembet menjadi parameter generik `FoxGui` yang harus dibawa
+    /// semua pengguna; biayanya satu panggilan virtual per pengukuran.
+    text_measurer: Option<Box<dyn TextMeasurer + Send>>,
     input: Input,
     draw_list: DrawList,
     state: GuiState,
@@ -50,6 +62,19 @@ impl Default for FoxGui {
     }
 }
 
+impl std::fmt::Debug for FoxGui {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FoxGui")
+            .field("style", &self.style)
+            .field("has_custom_text_measurer", &self.text_measurer.is_some())
+            .field("input", &self.input)
+            .field("frame_active", &self.frame_active)
+            .field("frame_count", &self.frame_count)
+            .field("elapsed_time", &self.elapsed_time)
+            .finish_non_exhaustive()
+    }
+}
+
 impl FoxGui {
     /// Membuat konteks baru dengan style bawaan.
     pub fn new() -> Self {
@@ -60,6 +85,7 @@ impl FoxGui {
     pub fn with_style(style: Style) -> Self {
         Self {
             style,
+            text_measurer: None,
             input: Input::default(),
             draw_list: DrawList::new(),
             state: GuiState::default(),
@@ -145,11 +171,22 @@ impl FoxGui {
     ///
     /// Setelah ini, panggil widget-widget, lalu akhiri dengan
     /// [`FoxGui::end_frame`].
-    pub fn begin_frame(&mut self, input: Input) {
-        debug_assert!(
+    ///
+    /// `input.pixels_per_point` disanitasi di sini (tidak
+    /// berhingga/tidak positif menjadi `1.0`) dan diteruskan apa
+    /// adanya ke [`DrawData::pixels_per_point`]; core tidak memakai
+    /// faktor itu untuk geometri apa pun.
+    ///
+    /// # Panics
+    ///
+    /// Panic bila frame sebelumnya belum diakhiri dengan
+    /// [`FoxGui::end_frame`].
+    pub fn begin_frame(&mut self, mut input: Input) {
+        assert!(
             !self.frame_active,
-            "begin_frame dipanggil dua kali tanpa end_frame"
+            "FoxGui: begin_frame dipanggil dua kali tanpa end_frame di antaranya"
         );
+        input.pixels_per_point = input.effective_pixels_per_point();
         self.elapsed_time += input.delta_time.max(0.0);
         self.frame_count += 1;
         self.input = input;
@@ -174,11 +211,21 @@ impl FoxGui {
     /// Mengakhiri frame dan mengembalikan data gambar untuk backend.
     ///
     /// Window yang lupa ditutup dengan `window_end` ditutup otomatis
-    /// agar draw list tetap valid. Widget yang sedang aktif/fokus tetapi
+    /// agar draw list tetap valid (tetap imbangi `begin()` dengan
+    /// `window_end()`; penutupan otomatis adalah jaring pengaman,
+    /// bukan pola yang didukung). Widget yang sedang aktif/fokus tetapi
     /// tidak digambar pada frame ini kehilangan state aktif/fokusnya di
     /// sini, sehingga UI kondisional tidak membuat interaksi macet.
+    ///
+    /// # Panics
+    ///
+    /// Panic bila tidak ada frame aktif (belum ada `begin_frame`, atau
+    /// `end_frame` sudah dipanggil untuk frame ini).
     pub fn end_frame(&mut self) -> DrawData {
-        debug_assert!(self.frame_active, "end_frame tanpa begin_frame");
+        assert!(
+            self.frame_active,
+            "FoxGui: end_frame dipanggil tanpa begin_frame yang aktif"
+        );
         while self.window_stack.pop().is_some() {
             self.pop_clip();
             self.id_stack.pop();
@@ -194,6 +241,7 @@ impl FoxGui {
         DrawData {
             draw_list: std::mem::take(&mut self.draw_list),
             window_size: self.input.window_size,
+            pixels_per_point: self.input.effective_pixels_per_point(),
         }
     }
 
@@ -212,6 +260,7 @@ impl FoxGui {
     /// turunan dari `label`, sehingga label yang sama di scope berbeda
     /// tidak bertabrakan. Imbangi dengan [`FoxGui::pop_id`].
     pub fn push_id(&mut self, label: &str) {
+        self.assert_frame_active("push_id");
         let id = self.make_id(label);
         self.id_stack.push(id);
     }
@@ -219,17 +268,24 @@ impl FoxGui {
     /// Seperti [`FoxGui::push_id`], tetapi dengan indeks angka
     /// (mis. untuk item dalam list/loop).
     pub fn push_id_index(&mut self, index: usize) {
+        self.assert_frame_active("push_id_index");
         let parent = self.id_stack.last().copied().unwrap_or(Id::ROOT);
         self.id_stack.push(Id::derive_index(parent, index));
     }
 
     /// Mengakhiri scope identitas terakhir.
+    ///
+    /// # Panics
+    ///
+    /// Panic di luar frame, atau bila tidak ada `push_id` yang belum
+    /// diimbangi pada frame ini.
     pub fn pop_id(&mut self) {
-        if self.id_stack.len() > 1 {
-            self.id_stack.pop();
-        } else {
-            debug_assert!(false, "pop_id tanpa push_id yang seimbang");
-        }
+        self.assert_frame_active("pop_id");
+        assert!(
+            self.id_stack.len() > 1,
+            "FoxGui: pop_id tanpa push_id yang seimbang pada frame ini"
+        );
+        self.id_stack.pop();
     }
 
     // -----------------------------------------------------------------
@@ -356,27 +412,60 @@ impl FoxGui {
     // Pengukuran teks
     // -----------------------------------------------------------------
 
-    /// Memperkirakan ukuran teks pada ukuran font aktif.
+    /// Memasang measurer teks dari backend font, menggantikan
+    /// aproksimasi bawaan untuk seluruh widget mulai pengukuran
+    /// berikutnya. Panggil sekali saat backend siap (boleh di luar
+    /// frame); measurer hidup selama konteks ini.
     ///
-    /// **Placeholder yang disengaja:** core belum memiliki font. Lebar
-    /// diperkirakan `0.6 * font_size` per karakter (`0.35` untuk spasi)
-    /// dan tinggi sama dengan `font_size`. Angka ini deterministik dan
-    /// cukup untuk layout MVP, tetapi *tidak* akurat untuk font nyata.
-    /// Ketika backend font/atlas ditambahkan, pengukuran ini akan
-    /// digantikan metrik font sebenarnya (lihat `docs/architecture.md`).
+    /// Measurer disimpan sebagai trait object agar tipe font backend
+    /// tidak menjadi parameter generik `FoxGui`; closure
+    /// `Fn(&str, f32) -> Vec2` juga diterima (lihat [`TextMeasurer`]).
+    /// Syarat `Send` menjaga `FoxGui` tetap dapat dipindah antar-thread
+    /// seperti sebelumnya.
+    pub fn set_text_measurer(&mut self, measurer: impl TextMeasurer + Send + 'static) {
+        self.text_measurer = Some(Box::new(measurer));
+    }
+
+    /// Seperti [`FoxGui::set_text_measurer`], untuk measurer yang
+    /// sudah berbentuk trait object (mis. dipilih backend saat runtime).
+    pub fn set_text_measurer_boxed(&mut self, measurer: Box<dyn TextMeasurer + Send>) {
+        self.text_measurer = Some(measurer);
+    }
+
+    /// Melepas measurer kustom dan kembali ke aproksimasi bawaan
+    /// ([`ApproxTextMeasurer`]).
+    pub fn clear_text_measurer(&mut self) {
+        self.text_measurer = None;
+    }
+
+    /// Apakah measurer teks kustom sedang terpasang.
+    pub fn has_custom_text_measurer(&self) -> bool {
+        self.text_measurer.is_some()
+    }
+
+    /// Mengukur teks pada ukuran font aktif (`style.font_size`).
+    ///
+    /// Memakai measurer kustom bila terpasang, selain itu aproksimasi
+    /// bawaan `0.6 * font_size` per karakter (`0.35` untuk spasi)
+    /// dengan tinggi `font_size` — deterministik dan cukup untuk
+    /// layout MVP, tetapi tidak akurat untuk font nyata. Hasilnya
+    /// advance width (`x`) dan tinggi kotak baris (`y`) dalam piksel
+    /// logis, sudah disanitasi (tidak pernah NaN/negatif). Query murni:
+    /// boleh dipanggil di luar frame.
     pub fn measure_text(&self, text: &str) -> Vec2 {
-        let font_size = self.style.font_size;
-        let width: f32 = text
-            .chars()
-            .map(|c| {
-                if c == ' ' {
-                    font_size * 0.35
-                } else {
-                    font_size * 0.6
-                }
-            })
-            .sum();
-        Vec2::new(width, font_size)
+        self.measure_text_at(text, self.style.font_size)
+    }
+
+    /// Seperti [`FoxGui::measure_text`], pada `font_size` tertentu
+    /// (piksel logis). `font_size` tidak berhingga/tidak positif
+    /// diperlakukan sebagai `0.0`.
+    pub fn measure_text_at(&self, text: &str, font_size: f32) -> Vec2 {
+        let font_size = sanitize_font_size(font_size);
+        let measured = match &self.text_measurer {
+            Some(measurer) => measurer.measure(text, font_size),
+            None => ApproxTextMeasurer.measure(text, font_size),
+        };
+        sanitize_measured(measured, font_size)
     }
 
     // -----------------------------------------------------------------
@@ -390,21 +479,27 @@ impl FoxGui {
             .unwrap_or(Direction::Vertical)
     }
 
+    /// Penjaga lifecycle: operasi yang membangun UI hanya sah di dalam
+    /// frame. Pelanggaran adalah bug pemrograman aplikasi, jadi panic
+    /// dengan pesan jelas di semua build (keputusan D1 review
+    /// arsitektur) — bukan diam-diam membuat stack dan membuang gambar.
+    pub(crate) fn assert_frame_active(&self, action: &str) {
+        assert!(
+            self.frame_active,
+            "FoxGui: {action} dipanggil di luar frame; \
+             panggil begin_frame() dulu dan akhiri dengan end_frame()"
+        );
+    }
+
+    /// Memastikan layout frame aktif tersedia. Stack layout/id/clip
+    /// hanya dibuat oleh `begin_frame`; memanggil ini di luar frame
+    /// panic lewat [`FoxGui::assert_frame_active`].
     pub(crate) fn ensure_layout(&mut self) {
-        if self.layout_stack.is_empty() {
-            self.layout_stack.push(LayoutFrame::new(
-                Direction::Vertical,
-                Vec2::ZERO,
-                self.input.window_size.x,
-            ));
-            if self.id_stack.is_empty() {
-                self.id_stack.push(Id::ROOT);
-            }
-            if self.clip_stack.is_empty() {
-                self.clip_stack
-                    .push(Rect::new(Vec2::ZERO, self.input.window_size));
-            }
-        }
+        self.assert_frame_active("widget/layout");
+        debug_assert!(
+            !self.layout_stack.is_empty(),
+            "layout stack kosong di dalam frame aktif"
+        );
     }
 
     /// Mengalokasikan area widget dari layout aktif.
@@ -426,12 +521,16 @@ impl FoxGui {
     }
 
     fn pop_layout(&mut self, expected: Direction) -> Option<LayoutFrame> {
-        if self.layout_stack.len() <= 1 {
-            debug_assert!(false, "end layout tanpa begin yang seimbang");
-            return None;
-        }
+        self.assert_frame_active("end_horizontal/end_vertical");
+        assert!(
+            self.layout_stack.len() > 1,
+            "FoxGui: end_horizontal/end_vertical tanpa begin yang seimbang pada frame ini"
+        );
         let frame = self.layout_stack.pop()?;
-        debug_assert_eq!(frame.direction, expected, "arah layout tidak seimbang");
+        assert_eq!(
+            frame.direction, expected,
+            "FoxGui: arah layout tidak seimbang (begin dan end tidak berpasangan)"
+        );
         Some(frame)
     }
 

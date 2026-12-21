@@ -47,7 +47,10 @@
 //! - Backend renderer menggambar perintah-perintah itu.
 //!
 //! Lihat `docs/architecture.md` di repository untuk penjelasan lengkap,
-//! dan folder `examples/` untuk contoh headless yang dapat dijalankan.
+//! `docs/backend-contract.md` untuk kontrak persis yang harus dipenuhi
+//! backend renderer/platform (koordinat, DPI, warna, semantik draw
+//! command, pengukuran teks), dan folder `examples/` untuk contoh
+//! headless yang dapat dijalankan.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -61,6 +64,7 @@ pub(crate) mod layout;
 pub mod response;
 pub(crate) mod state;
 pub mod style;
+pub mod text;
 pub mod widget;
 pub mod widgets;
 
@@ -71,5 +75,6 @@ pub use id::Id;
 pub use input::{Input, Key, MouseButton};
 pub use response::Response;
 pub use style::{Color, Colors, Style};
+pub use text::{ApproxTextMeasurer, TextMeasurer};
 pub use widget::Widget;
 pub use widgets::{Button, Label, WindowBuilder};

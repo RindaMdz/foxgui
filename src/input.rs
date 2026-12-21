@@ -8,7 +8,12 @@
 use crate::geometry::Vec2;
 
 /// Tombol mouse.
+///
+/// `#[non_exhaustive]`: varian baru (mis. tombol samping) dapat
+/// ditambahkan tanpa breaking change. Kode yang `match` enum ini
+/// wajib menyediakan lengan wildcard `_`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum MouseButton {
     /// Tombol kiri (utama).
     Left,
@@ -33,7 +38,12 @@ impl MouseButton {
 /// Daftar ini sengaja kecil untuk MVP; backend dapat memetakan tombol
 /// platform ke varian terdekat, dan karakter yang benar-benar diketik
 /// pengguna diserahkan lewat [`Input::text_input`].
+///
+/// `#[non_exhaustive]`: daftar tombol akan bertambah. Kode yang
+/// `match` enum ini wajib menyediakan lengan wildcard `_` dan
+/// mengabaikan tombol yang tidak dikenalnya.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Key {
     /// Backspace: hapus karakter sebelum kursor.
     Backspace,
@@ -69,7 +79,20 @@ pub enum Key {
 ///   (konten bergerak naik), mengikuti konvensi roda mouse umum.
 /// - `text_input` berisi karakter yang diketik pada frame ini
 ///   (sudah memperhitungkan layout keyboard oleh platform).
+///
+/// Semua posisi dan ukuran dalam **piksel logis** (logical points):
+/// asal di kiri-atas area gambar, sumbu X ke kanan, sumbu Y ke bawah.
+/// Backend mengonversi koordinat fisik platform menjadi logis dengan
+/// membaginya oleh [`Input::pixels_per_point`]; core tidak pernah
+/// mengalikan apa pun dengan faktor itu (lihat
+/// `docs/backend-contract.md`).
+///
+/// `#[non_exhaustive]`: field baru dapat ditambahkan tanpa breaking
+/// change. Karena itu `Input` tidak dapat dikonstruksi dengan struct
+/// literal di luar crate ini; mulai dari [`Input::default`] atau
+/// [`Input::new`], lalu ubah field-nya (semua field tetap publik).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Input {
     /// Posisi mouse dalam piksel logis, asal kiri-atas.
     pub mouse_pos: Vec2,
@@ -89,8 +112,18 @@ pub struct Input {
     pub text_input: String,
     /// Durasi frame sebelumnya dalam detik.
     pub delta_time: f32,
-    /// Ukuran area gambar (window/framebuffer logis) dalam piksel.
+    /// Ukuran area gambar dalam piksel logis.
     pub window_size: Vec2,
+    /// Faktor skala DPI: berapa piksel fisik per satu piksel logis
+    /// (mis. `2.0` pada layar Retina/HiDPI, `1.0` pada layar biasa).
+    ///
+    /// Backend mengisinya dari platform dan mengonversi event fisik
+    /// menjadi logis sebelum menyerahkan `Input` ini. Core hanya
+    /// meneruskannya ke [`crate::DrawData::pixels_per_point`] agar
+    /// renderer dapat mengalikan koordinat logis menjadi fisik tepat
+    /// satu kali. Nilai tidak berhingga atau tidak positif disanitasi
+    /// core menjadi `1.0` di `begin_frame`.
+    pub pixels_per_point: f32,
 }
 
 impl Default for Input {
@@ -113,6 +146,7 @@ impl Input {
             text_input: String::new(),
             delta_time: 1.0 / 60.0,
             window_size,
+            pixels_per_point: 1.0,
         }
     }
 
@@ -139,6 +173,25 @@ impl Input {
     /// Apakah tombol keyboard sedang ditahan.
     pub fn is_key_down(&self, key: Key) -> bool {
         self.keys_down.contains(&key)
+    }
+
+    /// Faktor skala DPI yang efektif: [`Input::pixels_per_point`]
+    /// setelah sanitasi (nilai tidak berhingga/tidak positif menjadi
+    /// `1.0`). Inilah nilai yang dipakai dan diteruskan core.
+    pub fn effective_pixels_per_point(&self) -> f32 {
+        if self.pixels_per_point.is_finite() && self.pixels_per_point > 0.0 {
+            self.pixels_per_point
+        } else {
+            1.0
+        }
+    }
+
+    /// Mengembalikan input yang sama dengan faktor skala DPI tertentu.
+    /// Nilai tidak valid disanitasi saat frame dimulai (lihat
+    /// [`Input::effective_pixels_per_point`]).
+    pub fn with_pixels_per_point(mut self, pixels_per_point: f32) -> Self {
+        self.pixels_per_point = pixels_per_point;
+        self
     }
 
     /// Mengembalikan input yang sama dengan posisi mouse tertentu.

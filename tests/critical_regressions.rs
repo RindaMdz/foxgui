@@ -363,6 +363,9 @@ fn assert_draw_finite(gui: &mut FoxGui) {
                     && rect.size.y.is_finite()
             }
             DrawCommand::PopClip => true,
+            // DrawCommand #[non_exhaustive]: backend wajib wildcard dan
+            // mengabaikan perintah yang belum dikenalnya.
+            _ => true,
         };
         assert!(finite, "draw command tidak boleh NaN/inf: {command:?}");
     }

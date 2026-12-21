@@ -8,6 +8,7 @@ use crate::widget::Widget;
 
 /// Teks statis sebagai nilai [`Widget`], untuk dipakai dengan `gui.add(...)`.
 #[derive(Debug, Clone, Copy)]
+#[must_use = "Label tidak menggambar apa pun sampai diserahkan ke gui.add(...)"]
 pub struct Label<'a> {
     text: &'a str,
 }

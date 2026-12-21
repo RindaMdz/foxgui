@@ -25,15 +25,48 @@
 //! Karena rect yang diterbitkan adalah clip efektif yang sama dengan
 //! yang dipakai hit-test core, area yang terlihat dan area yang dapat
 //! diklik selalu sepakat.
+//!
+//! ## Kontrak koordinat, DPI, dan warna
+//!
+//! Semua koordinat dan ukuran di modul ini dalam **piksel logis**:
+//! asal `(0, 0)` di kiri-atas area gambar, X ke kanan, Y ke bawah.
+//! Core tidak pernah mengalikan koordinat dengan faktor DPI; renderer
+//! mengalikan seluruh geometri (termasuk `font_size`, ketebalan garis
+//! dan border, rounding, dan rect clip) dengan
+//! [`DrawData::pixels_per_point`] tepat satu kali, atau memasang
+//! transform skala yang setara. Koordinat boleh berada di luar area
+//! gambar (mis. window yang diseret keluar); backend memotongnya ke
+//! framebuffer lewat clip awal.
+//!
+//! Warna adalah sRGB dengan alpha lurus; lihat [`Color`] dan dokumen
+//! kontrak lengkap `docs/backend-contract.md` di repository.
 
 use crate::geometry::{Rect, Vec2};
 use crate::style::Color;
 
 /// Satu perintah gambar primitif.
+///
+/// `#[non_exhaustive]`: varian baru (mis. gambar/texture) dapat
+/// ditambahkan tanpa breaking change. Backend yang `match` enum ini
+/// **wajib** menyediakan lengan wildcard `_` dan mengabaikan perintah
+/// yang tidak dikenalnya, bukan panic.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum DrawCommand {
     /// Rect terisi warna, dengan sudut membulat sebesar `rounding`
     /// (`0.0` = sudut siku). Border digambar bila `border_width > 0.0`.
+    ///
+    /// Semantik yang wajib dipenuhi backend:
+    ///
+    /// - Isian dan border seluruhnya berada **di dalam** `rect`;
+    ///   border tidak memperluas rect (layout dan hit-test memakai
+    ///   `rect` apa adanya). Border adalah cincin di tepi dalam rect
+    ///   setebal `border_width`, mengikuti lengkung sudut.
+    /// - `rounding` adalah radius sudut, di-clamp backend ke
+    ///   `0.0..=min(lebar, tinggi) / 2`. Nilai negatif/NaN berarti `0.0`.
+    /// - `border_width` di-clamp backend ke `min(lebar, tinggi) / 2`;
+    ///   nilai tidak positif/NaN berarti tanpa border.
+    /// - Rect berukuran nol atau negatif tidak menggambar apa pun.
     Rect {
         /// Area rect.
         rect: Rect,
@@ -47,6 +80,7 @@ pub enum DrawCommand {
         border_color: Color,
     },
     /// Lingkaran terisi warna (mis. grab slider).
+    /// Radius negatif/NaN berarti tidak menggambar apa pun.
     Circle {
         /// Titik tengah.
         center: Vec2,
@@ -55,7 +89,13 @@ pub enum DrawCommand {
         /// Warna isian.
         color: Color,
     },
-    /// Garis lurus.
+    /// Garis lurus dari `from` ke `to`.
+    ///
+    /// `width` adalah ketebalan tegak lurus arah garis, berpusat pada
+    /// segmen `from`–`to`. Ujungnya rata (*butt cap*): garis tidak
+    /// memanjang melewati titik ujungnya, dan segmen terpisah tidak
+    /// disambung (join) oleh backend. `width` tidak positif/NaN
+    /// berarti tidak menggambar apa pun.
     Line {
         /// Titik awal.
         from: Vec2,
@@ -66,18 +106,29 @@ pub enum DrawCommand {
         /// Ketebalan garis.
         width: f32,
     },
-    /// Teks pada posisi kiri-atas `pos`.
+    /// Teks satu baris pada posisi kiri-atas `pos`.
     ///
-    /// Backend bertanggung jawab atas font sebenarnya; core hanya
-    /// menentukan string, posisi, warna, dan ukuran font yang diminta.
+    /// `pos` adalah sudut kiri-atas **kotak baris** teks: `pos.x`
+    /// adalah titik awal advance (pena) karakter pertama, dan `pos.y`
+    /// adalah tepi atas kotak baris yang tingginya sama dengan hasil
+    /// pengukuran teks core (lihat [`crate::TextMeasurer`]). Backend
+    /// menempatkan baseline di dalam kotak itu menurut ascent font-nya,
+    /// sehingga teks yang digambar menempati kotak yang sama dengan
+    /// yang dialokasikan layout.
+    ///
+    /// `font_size` adalah ukuran em dalam piksel logis. Backend
+    /// bertanggung jawab atas font sebenarnya (family/weight adalah
+    /// pilihan backend; core belum menentukan identitas font), shaping,
+    /// dan glyph yang hilang — teks tidak boleh membuat backend panic,
+    /// termasuk karakter kontrol/newline (core tidak memecah baris).
     Text {
-        /// Posisi kiri-atas teks.
+        /// Sudut kiri-atas kotak baris teks.
         pos: Vec2,
         /// String yang digambar.
         text: String,
         /// Warna teks.
         color: Color,
-        /// Ukuran font yang diminta dalam piksel logis.
+        /// Ukuran em font yang diminta dalam piksel logis.
         font_size: f32,
     },
     /// Mulai membatasi gambar berikutnya ke dalam `rect`.
@@ -160,7 +211,12 @@ impl IntoIterator for DrawList {
 }
 
 /// Hitungan perintah per jenis dari [`DrawList::summary`].
+///
+/// `#[non_exhaustive]`: field hitungan baru dapat ditambahkan mengikuti
+/// varian [`DrawCommand`] baru. Baca field yang Anda butuhkan; jangan
+/// mengonstruksi struct ini dengan literal di luar crate ini.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DrawSummary {
     /// Jumlah rect.
     pub rects: usize,
@@ -188,12 +244,26 @@ impl std::fmt::Display for DrawSummary {
 
 /// Hasil akhir satu frame dari [`crate::FoxGui::end_frame`],
 /// siap diserahkan ke backend renderer.
+///
+/// `#[non_exhaustive]`: field baru dapat ditambahkan tanpa breaking
+/// change. `DrawData` hanya diproduksi core; backend membacanya.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct DrawData {
-    /// Daftar perintah gambar frame ini.
+    /// Daftar perintah gambar frame ini, dalam urutan gambar
+    /// (painter's order: belakangan di atas). Backend tidak boleh
+    /// mengurutkan ulang perintah dengan cara yang mengubah hasil,
+    /// termasuk melintasi perubahan clip.
     pub draw_list: DrawList,
-    /// Ukuran area gambar frame ini (dari [`crate::Input::window_size`]).
+    /// Ukuran area gambar frame ini dalam piksel logis
+    /// (dari [`crate::Input::window_size`]).
     pub window_size: Vec2,
+    /// Faktor skala DPI frame ini (dari
+    /// [`crate::Input::pixels_per_point`], sudah disanitasi core):
+    /// piksel fisik per piksel logis. Renderer mengalikan seluruh
+    /// geometri logis dengan nilai ini tepat satu kali untuk
+    /// mendapatkan piksel fisik framebuffer.
+    pub pixels_per_point: f32,
 }
 
 impl DrawData {

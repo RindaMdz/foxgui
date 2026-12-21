@@ -9,6 +9,7 @@ use crate::widget::Widget;
 
 /// Tombol sebagai nilai [`Widget`], untuk dipakai dengan `gui.add(...)`.
 #[derive(Debug, Clone, Copy)]
+#[must_use = "Button tidak menggambar apa pun sampai diserahkan ke gui.add(...)"]
 pub struct Button<'a> {
     label: &'a str,
 }
