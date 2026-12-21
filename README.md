@@ -59,8 +59,12 @@ terverifikasi dapat dikompilasi dan dijalankan oleh `cargo test`.
   pada winit/SDL/dll.
 - **Widget** — `label`, `button`, `checkbox`, `slider` (+ `slider_int`),
   `text_input` (fokus klik, ketik, Backspace/Delete, kursor, Home/End),
-  `separator`, dan `window` (title bar dapat diseret, latar, clipping
-  konten, scroll roda mouse).
+  `separator`, dan `window` (title bar dapat diseret, collapse lewat
+  chevron/klik ganda, resize tepi/sudut, clipping konten, scrollbar
+  vertikal + scroll roda mouse ter-clamp ke batas konten). Klik label
+  checkbox men-toggle, klik label `text_input` memberi fokus, dan klik
+  label slider hanya memberi fokus — nilai hanya berubah bila seretan
+  dimulai di track.
 - **Layout** — vertikal secara bawaan, `gui.horizontal(|gui| { ... })`
   untuk berdampingan, spacing, padding, dan posisi kursor yang dapat
   diatur manual.
@@ -170,8 +174,9 @@ cargo test --workspace
   [`docs/backend-contract.md`](docs/backend-contract.md) dan
   diimplementasikan backend wgpu + winit.
 - Input teks satu baris tanpa seleksi, clipboard, atau IME.
-- Belum ada: collapse/close window, resize window, menu, tabel, docking,
-  multi-line text, dan aksesibilitas.
+- Belum ada: close window, menu, tabel, docking, multi-line text, dan
+  aksesibilitas. Segmentasi grapheme kursor teks juga belum diputuskan
+  (kursor masih bergerak per karakter Unicode scalar).
 
 ## Berkontribusi
 

@@ -5,13 +5,13 @@
 //! Tidak ada global state, sehingga beberapa instance dapat hidup
 //! berdampingan, misalnya untuk test atau UI terpisah.
 
-use crate::draw::{DrawCommand, DrawData, DrawList};
+use crate::draw::{DrawCommand, DrawData, DrawList, MouseCursor};
 use crate::geometry::{Rect, Vec2};
 use crate::id::{split_label, Id};
 use crate::input::{Input, MouseButton};
 use crate::layout::{Direction, LayoutFrame};
 use crate::response::Response;
-use crate::state::GuiState;
+use crate::state::{scrollbar_geom, GuiState, WindowFrame};
 use crate::style::Style;
 use crate::text::{sanitize_font_size, sanitize_measured, ApproxTextMeasurer, TextMeasurer};
 
@@ -43,7 +43,11 @@ pub struct FoxGui {
     id_stack: Vec<Id>,
     layout_stack: Vec<LayoutFrame>,
     clip_stack: Vec<Rect>,
-    window_stack: Vec<Id>,
+    /// Window yang sedang terbuka, terdalam di akhir. Frame-nya
+    /// membawa geometri/status collapse untuk finalisasi window_end.
+    window_stack: Vec<WindowFrame>,
+    /// Bentuk kursor yang diminta widget frame ini.
+    mouse_cursor: MouseCursor,
     /// Rect window frame terakhir yang selesai, urutan gambar
     /// (belakangan = di atas). Dipakai untuk gating oklusi: hit-test
     /// frame ini hanya boleh dimenangkan window teratas di bawah mouse
@@ -93,6 +97,7 @@ impl FoxGui {
             layout_stack: Vec::new(),
             clip_stack: Vec::new(),
             window_stack: Vec::new(),
+            mouse_cursor: MouseCursor::Default,
             prev_windows: Vec::new(),
             current_windows: Vec::new(),
             frame_active: false,
@@ -187,6 +192,12 @@ impl FoxGui {
             "FoxGui: begin_frame dipanggil dua kali tanpa end_frame di antaranya"
         );
         input.pixels_per_point = input.effective_pixels_per_point();
+        // Style dan daftar tombol disanitasi di batas frame agar
+        // nilai tidak valid dari aplikasi/backend tidak merambat
+        // menjadi geometri negatif atau edit teks ganda (S5/S10).
+        self.style.sanitize();
+        input.keys_pressed.dedup();
+        self.mouse_cursor = MouseCursor::Default;
         self.elapsed_time += input.delta_time.max(0.0);
         self.frame_count += 1;
         self.input = input;
@@ -226,9 +237,8 @@ impl FoxGui {
             self.frame_active,
             "FoxGui: end_frame dipanggil tanpa begin_frame yang aktif"
         );
-        while self.window_stack.pop().is_some() {
-            self.pop_clip();
-            self.id_stack.pop();
+        while !self.window_stack.is_empty() {
+            self.close_window();
         }
         self.layout_stack.clear();
         self.id_stack.clear();
@@ -242,6 +252,7 @@ impl FoxGui {
             draw_list: std::mem::take(&mut self.draw_list),
             window_size: self.input.window_size,
             pixels_per_point: self.input.effective_pixels_per_point(),
+            mouse_cursor: self.mouse_cursor,
         }
     }
 
@@ -288,6 +299,24 @@ impl FoxGui {
         self.id_stack.pop();
     }
 
+    /// Menjalankan closure di dalam scope identitas `label`
+    /// (bentuk closure dari [`FoxGui::push_id`], tidak bisa lupa
+    /// `pop_id`).
+    pub fn with_id<R>(&mut self, label: &str, content: impl FnOnce(&mut Self) -> R) -> R {
+        self.push_id(label);
+        let result = content(self);
+        self.pop_id();
+        result
+    }
+
+    /// Seperti [`FoxGui::with_id`], dengan indeks angka.
+    pub fn with_id_index<R>(&mut self, index: usize, content: impl FnOnce(&mut Self) -> R) -> R {
+        self.push_id_index(index);
+        let result = content(self);
+        self.pop_id();
+        result
+    }
+
     // -----------------------------------------------------------------
     // Layout
     // -----------------------------------------------------------------
@@ -305,6 +334,10 @@ impl FoxGui {
         self.ensure_layout();
         if let Some(frame) = self.layout_stack.last_mut() {
             frame.cursor = pos;
+            // Sinkronkan titik awal agar remaining_width dan lebar
+            // terpakai dihitung dari posisi manual ini (S5).
+            frame.start_x = pos.x;
+            frame.start_y = pos.y;
         }
     }
 
@@ -384,7 +417,10 @@ impl FoxGui {
             return;
         };
         let used_width = (frame.cursor.x - frame.start_x - self.style.item_spacing.x).max(0.0);
-        self.advance_parent(Vec2::new(used_width, frame.row_height));
+        // Baris kosong tidak menambah spacing vertikal (S5).
+        if used_width > 0.0 || frame.row_height > 0.0 {
+            self.advance_parent(Vec2::new(used_width, frame.row_height));
+        }
     }
 
     /// Memulai kolom vertikal secara manual. Imbangi dengan
@@ -405,7 +441,11 @@ impl FoxGui {
             return;
         };
         let used_height = (frame.cursor.y - frame.start_y - self.style.item_spacing.y).max(0.0);
-        self.advance_parent(Vec2::new(frame.available_width, used_height));
+        // Kolom vertikal mengonsumsi lebar kontennya, bukan seluruh
+        // lebar tersedia, saat berada di dalam baris horizontal (S5).
+        if used_height > 0.0 || frame.max_content_width > 0.0 {
+            self.advance_parent(Vec2::new(frame.max_content_width, used_height));
+        }
     }
 
     // -----------------------------------------------------------------
@@ -502,9 +542,29 @@ impl FoxGui {
         );
     }
 
+    /// Apakah pembangunan UI saat ini berada di dalam window
+    /// collapsed (atau window di dalam window collapsed). Konten
+    /// yang ter-suppress tidak digambar, tidak interaktif, dan tidak
+    /// menggeser layout; kode aplikasi di dalamnya tetap berjalan
+    /// dan `begin()` tetap mengembalikan `true`.
+    pub(crate) fn is_suppressed(&self) -> bool {
+        self.window_stack
+            .iter()
+            .any(|frame| frame.collapsed || frame.suppressed)
+    }
+
+    /// Meminta bentuk kursor mouse untuk frame ini. Backend
+    /// menerapkannya dari `DrawData::mouse_cursor`.
+    pub(crate) fn request_cursor(&mut self, cursor: MouseCursor) {
+        self.mouse_cursor = cursor;
+    }
+
     /// Mengalokasikan area widget dari layout aktif.
     pub(crate) fn allocate(&mut self, size: Vec2) -> Rect {
         self.ensure_layout();
+        if self.is_suppressed() {
+            return Rect::new(self.cursor_pos(), Vec2::ZERO);
+        }
         let spacing = self.style.item_spacing;
         match self.layout_stack.last_mut() {
             Some(frame) => frame.allocate(size, spacing),
@@ -551,6 +611,16 @@ impl FoxGui {
     }
 
     pub(crate) fn draw(&mut self, command: DrawCommand) {
+        if self.is_suppressed() {
+            return;
+        }
+        self.draw_list.push(command);
+    }
+
+    /// Menggambar tanpa supresi collapsed. Hanya untuk chrome window
+    /// itu sendiri (scrollbar) saat window ditutup, ketika frame
+    /// window-nya sudah dikeluarkan dari stack.
+    pub(crate) fn draw_unsuppressed(&mut self, command: DrawCommand) {
         self.draw_list.push(command);
     }
 
@@ -582,16 +652,92 @@ impl FoxGui {
             .unwrap_or_else(|| Rect::new(Vec2::ZERO, self.input.window_size))
     }
 
-    pub(crate) fn push_window_context(&mut self, id: Id) {
-        self.window_stack.push(id);
-    }
-
-    pub(crate) fn pop_window_context(&mut self) -> Option<Id> {
-        self.window_stack.pop()
+    pub(crate) fn push_window_context(&mut self, frame: WindowFrame) {
+        self.window_stack.push(frame);
     }
 
     pub(crate) fn open_window_count(&self) -> usize {
         self.window_stack.len()
+    }
+
+    /// Jumlah window yang state-nya sudah dikenal. Dasar posisi
+    /// cascade: window yang dibuka berurutan tidak lagi semuanya
+    /// mulai di titik yang sama (S4).
+    pub(crate) fn known_window_count(&self) -> usize {
+        self.state.windows.len()
+    }
+
+    /// Menutup window terdalam: mengukur tinggi kontennya, meng-clamp
+    /// scroll ke batas konten, menggambar scrollbar bila perlu, lalu
+    /// mengeluarkan layout/clip/scope ID-nya. Dipakai `window_end`
+    /// dan penutupan otomatis di `end_frame`.
+    pub(crate) fn close_window(&mut self) {
+        let Some(frame) = self.window_stack.pop() else {
+            return;
+        };
+        let layout = self.pop_layout_frame();
+        if !frame.collapsed && !frame.suppressed {
+            if let Some(layout) = layout {
+                // Tinggi konten termasuk padding atas+bawah. Kursor
+                // layout sudah termasuk spacing ekor setelah widget
+                // terakhir, jadi kurangi satu spacing vertikal.
+                let spacing_y = self.style.item_spacing.y;
+                let content_top = frame.rect.min.y + frame.title_height + frame.padding.y;
+                let extent = (layout.cursor.y - spacing_y) - (content_top - frame.scroll_y);
+                let content_height = (extent + frame.padding.y * 2.0).max(0.0);
+                let viewport = (frame.rect.height() - frame.title_height).max(0.0);
+                let max_scroll = (content_height - viewport).max(0.0);
+                if let Some(state) = self.state.windows.get_mut(&frame.id) {
+                    state.content_height = content_height;
+                    state.scroll_y = state.scroll_y.clamp(0.0, max_scroll);
+                }
+            }
+        }
+        self.pop_clip();
+        self.id_stack.pop();
+        // Scrollbar digambar terakhir (di atas konten) dan di luar
+        // clip konten, tetapi tetap di dalam clip window induk.
+        // Bila frame ini yang pertama mengukur konten panjang,
+        // geometrinya dihitung dari tinggi konten yang baru terukur
+        // agar scrollbar langsung tampil frame ini juga.
+        if !frame.collapsed && !frame.suppressed {
+            let scrollbar = frame.scrollbar.or_else(|| {
+                let state = self.state.windows.get(&frame.id)?;
+                let viewport = (frame.rect.height() - frame.title_height).max(0.0);
+                (state.content_height > viewport).then(|| {
+                    scrollbar_geom(
+                        frame.rect,
+                        frame.title_height,
+                        state.content_height,
+                        viewport,
+                        state.scroll_y,
+                    )
+                })
+            });
+            if let Some(scrollbar) = scrollbar {
+                let colors = self.style.colors;
+                self.draw_unsuppressed(DrawCommand::Rect {
+                    rect: scrollbar.track,
+                    color: colors.frame_bg,
+                    rounding: self.style.rounding,
+                    border_width: 0.0,
+                    border_color: crate::style::Color::TRANSPARENT,
+                });
+                self.draw_unsuppressed(DrawCommand::Rect {
+                    rect: scrollbar.thumb,
+                    color: if frame.scrollbar_active {
+                        colors.accent
+                    } else if frame.scrollbar_hot {
+                        colors.button_hovered
+                    } else {
+                        colors.button
+                    },
+                    rounding: self.style.rounding,
+                    border_width: 0.0,
+                    border_color: crate::style::Color::TRANSPARENT,
+                });
+            }
+        }
     }
 
     /// Mencatat rect window yang baru dimulai pada frame aktif, dalam
@@ -649,7 +795,7 @@ impl FoxGui {
     /// Seperti [`FoxGui::mouse_reaches`], dengan pemilik widget diambil
     /// dari window terdalam yang sedang terbuka.
     pub(crate) fn mouse_reaches_current(&self) -> bool {
-        self.mouse_reaches(self.window_stack.last().copied())
+        self.mouse_reaches(self.window_stack.last().map(|frame| frame.id))
     }
 
     pub(crate) fn state(&self) -> &GuiState {
@@ -672,21 +818,34 @@ impl FoxGui {
     /// hover, tekan (menjadi aktif + fokus), dan klik
     /// (ditekan lalu dilepas di atas widget yang sama).
     pub(crate) fn interact(&mut self, id: Id, rect: Rect) -> Response {
-        self.interact_in_window(id, rect, self.window_stack.last().copied())
+        self.interact_in_window(id, rect, self.window_stack.last().map(|frame| frame.id))
     }
 
     /// Seperti [`FoxGui::interact`], tetapi pemilik window dinyatakan
     /// eksplisit. Dipakai title bar window, yang berinteraksi sebelum
     /// window-nya masuk window stack.
     pub(crate) fn interact_in_window(&mut self, id: Id, rect: Rect, owner: Option<Id>) -> Response {
+        if self.is_suppressed() {
+            // Di dalam window collapsed: tidak hover, tidak klik,
+            // tidak fokus, dan tidak dicatat terlihat — sehingga
+            // active/focus lama dibersihkan di akhir frame (K1).
+            return Response::new(id, rect);
+        }
         self.state.mark_seen(id, self.frame_count);
         let mouse = self.input.mouse_pos;
         let inside = rect.contains(mouse) && self.current_clip().contains(mouse);
         // Widget yang sedang aktif (diseret) selalu dapat dicapai mouse,
         // termasuk saat mouse bergerak di atas window lain: drag capture.
         let reachable = self.state.active == Some(id) || self.mouse_reaches(owner);
-        let hovered =
-            inside && reachable && (self.state.active.is_none() || self.state.active == Some(id));
+        // First-wins: widget yang lebih dulu diproses frame ini dan
+        // sudah memenangkan hover (mis. scrollbar/resize/collapse
+        // window, yang diinteraksikan sebelum konten) tidak dapat
+        // direbut widget berikutnya yang tumpang tindih.
+        let hot_taken = matches!(self.state.hot, Some(hot) if hot != id);
+        let hovered = inside
+            && reachable
+            && !hot_taken
+            && (self.state.active.is_none() || self.state.active == Some(id));
         if hovered {
             self.state.hot = Some(id);
         }
@@ -694,7 +853,8 @@ impl FoxGui {
         let mut response = Response::new(id, rect);
         response.set_hovered(hovered);
 
-        if hovered && self.input.is_mouse_pressed(MouseButton::Left) {
+        if hovered && self.input.is_mouse_pressed(MouseButton::Left) && self.state.active.is_none()
+        {
             self.state.active = Some(id);
             self.state.focused = Some(id);
         }

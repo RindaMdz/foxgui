@@ -33,6 +33,11 @@ pub(crate) struct LayoutFrame {
     pub available_width: f32,
     /// Tinggi widget tertinggi pada baris horizontal saat ini.
     pub row_height: f32,
+    /// Lebar widget terlebar yang dialokasikan frame ini. Dipakai
+    /// kolom vertikal di dalam baris horizontal agar lebar yang
+    /// dikonsumsinya adalah lebar kontennya, bukan seluruh lebar
+    /// tersedia (temuan S5 review arsitektur).
+    pub max_content_width: f32,
 }
 
 impl LayoutFrame {
@@ -44,6 +49,7 @@ impl LayoutFrame {
             start_y: cursor.y,
             available_width,
             row_height: 0.0,
+            max_content_width: 0.0,
         }
     }
 
@@ -52,6 +58,7 @@ impl LayoutFrame {
     /// rect yang dialokasikan.
     pub fn allocate(&mut self, size: Vec2, spacing: Vec2) -> Rect {
         let rect = Rect::new(self.cursor, size);
+        self.max_content_width = self.max_content_width.max(size.x);
         match self.direction {
             Direction::Vertical => {
                 self.cursor.y += size.y + spacing.y;

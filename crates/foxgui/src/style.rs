@@ -170,6 +170,41 @@ impl Style {
     pub fn frame_height(&self) -> f32 {
         self.font_size + self.frame_padding.y * 2.0
     }
+
+    /// Menyanitasi nilai numerik style di tempat: nilai tidak
+    /// berhingga atau negatif menjadi nilai aman terdekat
+    /// (`font_size` minimal 1, sisanya minimal 0). Dipanggil core di
+    /// `begin_frame`, sehingga style yang diubah pengguna lewat
+    /// field publik tidak dapat menghasilkan geometri negatif/NaN
+    /// yang membingungkan (temuan S5 review arsitektur).
+    pub(crate) fn sanitize(&mut self) {
+        fn non_negative(value: f32) -> f32 {
+            if value.is_finite() {
+                value.max(0.0)
+            } else {
+                0.0
+            }
+        }
+        self.font_size = if self.font_size.is_finite() {
+            self.font_size.max(1.0)
+        } else {
+            16.0
+        };
+        self.item_spacing = Vec2::new(
+            non_negative(self.item_spacing.x),
+            non_negative(self.item_spacing.y),
+        );
+        self.window_padding = Vec2::new(
+            non_negative(self.window_padding.x),
+            non_negative(self.window_padding.y),
+        );
+        self.frame_padding = Vec2::new(
+            non_negative(self.frame_padding.x),
+            non_negative(self.frame_padding.y),
+        );
+        self.rounding = non_negative(self.rounding);
+        self.border_width = non_negative(self.border_width);
+    }
 }
 
 #[cfg(test)]

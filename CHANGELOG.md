@@ -8,6 +8,22 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Ditambahkan
 
+- **Widget & polish window** (Tahap 4): window dapat di-collapse
+  (chevron kanan title bar atau klik ganda title bar; konten
+  collapsed tidak digambar/tidak interaktif, `begin()` tetap `true`),
+  di-resize dari tepi kanan/bawah/sudut kanan-bawah dengan ukuran
+  persisten dan batas minimum `MIN_WINDOW_SIZE`, dan memiliki
+  scrollbar vertikal (thumb proporsional dapat diseret, klik track
+  melompat halaman) yang tampil hanya saat konten melebihi viewport.
+  Scroll roda mouse kini ter-clamp ke batas konten terukur. API baru:
+  `WindowBuilder::initial_position`/`initial_size` (nilai awal yang
+  kemudian dimiliki pengguna), `WindowBuilder::collapsed`/
+  `default_collapsed`, `FoxGui::is_window_collapsed`/
+  `set_window_collapsed`, `FoxGui::with_id`/`with_id_index`, dan
+  `DrawData::mouse_cursor` (`MouseCursor`: core meminta bentuk
+  kursor — resize/I-beam — backend menerapkannya; runner winit
+  sudah melakukannya).
+
 - **Metrik teks asli + font atlas glyphon** (Tahap 3):
   `CosmicTextMeasurer` di backend wgpu berbagi satu `FontSystem`
   cosmic-text yang sama dengan renderer glyphon dan membentuk
@@ -99,10 +115,29 @@ dan project ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
 - `Rect::intersection` untuk irisan dua rect (dasar clipping bersarang).
 
+### Diperbaiki (Tahap 4)
+
+- **S6** — Area label slider/text: klik label slider tidak lagi
+  melompatkan nilai ke maksimum (label hanya memberi fokus; nilai
+  berubah hanya bila seretan dimulai di track), klik label
+  `text_input` memberi fokus tanpa mengubah teks/kursor, dan hover
+  konsisten di seluruh rect widget termasuk label. Klik label
+  checkbox tetap men-toggle.
+- **S4 (sebagian)** — Window yang dibuka berurutan kini berjenjang
+  (cascade dari window yang sudah dikenal, bukan yang sedang
+  terbuka), dan seretan title bar di-clamp agar title bar selalu
+  dapat diraih di dalam area gambar.
+- **S5 (sebagian)** — Style numerik disanitasi di `begin_frame`
+  (font negatif/NaN tidak lagi menghasilkan geometri negatif),
+  kolom vertikal di dalam baris horizontal mengonsumsi lebar
+  kontennya, baris horizontal kosong tidak menambah spacing, dan
+  `set_cursor_pos` menyinkronkan titik awal layout.
+- **S2 (dokumentasi)** — Batasan widget kustom yang hanya dapat
+  mengomposisikan widget bawaan kini tertulis eksplisit.
+
 ### Direncanakan
 
-- Seleksi teks/clipboard/IME, collapse & resize window, dan
-  invalidasi redraw on-demand.
+- Seleksi teks/clipboard/IME dan invalidasi redraw on-demand.
 
 ## [0.1.0] - 2026-12-21
 

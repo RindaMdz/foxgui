@@ -13,6 +13,16 @@
 //! - Nilai `NaN` diganti batas bawah range; nilai `±inf` dan nilai di
 //!   luar range di-clamp ke dalam range.
 //!
+//! ## Area interaksi label
+//!
+//! Seluruh rect slider (track + label) adalah area hover/fokus, tetapi
+//! nilai hanya berubah bila seretan **dimulai di atas track**. Klik
+//! pada label hanya memberi fokus keyboard (panah kiri/kanan tetap
+//! bekerja) dan tidak melompatkan nilai; menyeret dari label masuk ke
+//! track sambil menahan tombol juga tidak mengubah nilai. Ini
+//! perilaku yang paling tidak mengejutkan: label adalah keterangan,
+//! bukan bagian dari track (temuan S6 review arsitektur).
+//!
 //! Sanitasi ini berlaku juga untuk [`crate::FoxGui::slider_int`]
 //! (range terbalik ditukar), yang dihitung dengan aritmetika integer
 //! dan `f64` — bukan lewat `f32` — sehingga nilai besar di atas 2^24
@@ -188,18 +198,33 @@ impl FoxGui {
         let id = self.make_id(label);
         let response = self.interact(id, rect);
 
+        // Drag hanya sah bila tekanan dimulai di atas track, bukan
+        // label (S6). Catat asal drag saat tombol pertama ditekan;
+        // label yang diklik hanya memberi fokus lewat `interact`.
+        let pressed = self.input().is_mouse_pressed(MouseButton::Left);
+        let released = self.input().is_mouse_released(MouseButton::Left);
+        if pressed && response.hovered() && track.contains(self.input().mouse_pos) {
+            self.state_mut().slider_drag_id = Some(id);
+        }
+        let drag_from_track = self.state().slider_drag_id == Some(id);
+
         // Seret mouse: aktif selama tombol ditahan, termasuk saat mouse
-        // keluar track (fraksi di-clamp). Klik lepas dalam frame yang sama
-        // juga diterapkan lewat `clicked`.
-        let dragging = (self.is_active(id) && self.input().is_mouse_down(MouseButton::Left))
-            || response.clicked();
-        let dragged_fraction = if dragging && track.width() > 0.0 {
+        // keluar track (fraksi di-clamp). Klik lepas di track juga
+        // diterapkan lewat `clicked`.
+        let dragging = drag_from_track
+            && ((self.is_active(id) && self.input().is_mouse_down(MouseButton::Left))
+                || response.clicked());
+        let dragged_fraction = if dragging && !self.is_suppressed() && track.width() > 0.0 {
             let fraction = f64::from((self.input().mouse_pos.x - track.min.x) / track.width());
             // Posisi mouse NaN dari backend tidak boleh meracuni nilai.
             fraction.is_finite().then(|| fraction.clamp(0.0, 1.0))
         } else {
             None
         };
+
+        if released && self.state().slider_drag_id == Some(id) {
+            self.state_mut().slider_drag_id = None;
+        }
 
         // Panah keyboard saat fokus.
         let mut key_direction = 0;

@@ -211,6 +211,12 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
   backend tidak meneruskan klik/ketikan itu ke aplikasi di belakang
   GUI. `wants_mouse_input` mencakup seluruh badan window, bukan hanya
   widgetnya.
+- `DrawData::mouse_cursor` adalah bentuk kursor yang **diminta core**
+  frame ini (`MouseCursor`, `#[non_exhaustive]` — wildcard wajib):
+  `Default`, `Text` (I-beam di atas field input teks), dan panah
+  resize horizontal/vertikal/diagonal di tepi/sudut window. Backend
+  platform menerapkannya ke kursor sistem setelah `end_frame`;
+  bentuk yang tidak didukung boleh jatuh ke kursor bawaan.
 
 ## 8. Lifecycle frame dan guard
 
@@ -234,6 +240,9 @@ diperingatkan compiler.
 Kontrak `window(...).begin()`:
 
 - `true`: window terbuka; gambar konten, lalu panggil `window_end()`.
+  Ini termasuk window **collapsed** (Tahap 4): konten tetap dibangun
+  kode aplikasi tetapi tidak digambar dan tidak interaktif, dan
+  `window_end()` tetap wajib.
 - `false`: window **tidak** dibuka — tidak ada layout/clip/scope ID
   yang didorong, konten tidak boleh digambar, dan `window_end()`
   **tidak boleh** dipanggil. (Belum ada jalur yang mengembalikan

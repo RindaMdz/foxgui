@@ -15,4 +15,4 @@ pub mod window;
 
 pub use button::Button;
 pub use label::Label;
-pub use window::WindowBuilder;
+pub use window::{WindowBuilder, MIN_WINDOW_SIZE};

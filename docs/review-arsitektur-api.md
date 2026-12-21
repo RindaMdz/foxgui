@@ -74,6 +74,51 @@ Keputusan yang masih menunggu Rinda setelah Tahap 1: D2 (gaya window
 utama), D8 (bahasa dokumentasi), dan grapheme/Unicode (S3). Temuan
 sedang lain (S2–S6, S8–S11) belum disentuh.
 
+## Status Tahap 4: widget & polish (2026-12-21)
+
+Rinda menyetujui Tahap 4. Selesai pada 2026-12-21, dengan test
+integrasi baru di `crates/foxgui/tests/widget_polish.rs`:
+
+- **S6 — selesai.** Klik label checkbox men-toggle; klik label
+  `text_input` memberi fokus tanpa mengubah teks/kursor; klik label
+  slider hanya memberi fokus dan tidak melompatkan nilai (nilai
+  berubah hanya bila seretan dimulai di track); hover konsisten di
+  seluruh rect termasuk label.
+- **Collapse window — selesai.** Chevron kanan title bar dan klik
+  ganda title bar; konten collapsed tidak digambar/tidak interaktif
+  (`begin()` tetap `true`, `window_end()` tetap wajib), state
+  persisten per Id, API programatik
+  `collapsed`/`default_collapsed`/`is_window_collapsed`/
+  `set_window_collapsed`, oklusi mengikuti tinggi collapsed.
+- **Resize window — selesai.** Seret tepi kanan/bawah/sudut
+  kanan-bawah, ukuran persisten dengan batas `MIN_WINDOW_SIZE`,
+  kursor resize diminta core lewat `DrawData::mouse_cursor` dan
+  diterapkan runner winit; `initial_position`/`initial_size` untuk
+  nilai awal yang kemudian dimiliki pengguna.
+- **Scrollbar window — selesai.** Tampil hanya saat konten melebihi
+  viewport, thumb proporsional dapat diseret, klik track melompat
+  halaman, scroll roda ter-clamp ke batas konten terukur, interaksi
+  scrollbar menang atas widget di bawahnya, dan window tertutup
+  tetap tidak menerima scroll (K2).
+- **S4 — sebagian.** Cascade window berurutan dan clamp seretan
+  title bar selesai (GC state sudah dari K1); window masih
+  mengalokasikan ukurannya di layout induk.
+- **S5 — sebagian.** Sanitasi style di `begin_frame`, kolom vertikal
+  di dalam baris horizontal memakai lebar konten, horizontal kosong
+  tanpa spacing, `set_cursor_pos` menyinkronkan titik awal. Belum:
+  wrapping/clamp lebar widget di window sangat kecil.
+- **S2 — dokumentasi.** Batasan widget kustom yang hanya dapat
+  mengomposisikan widget bawaan kini tertulis eksplisit; akses
+  low-level (D6) belum dibuka.
+- **S8 — sebagian kecil.** `with_id`/`with_id_index` bentuk closure
+  ditambahkan; penamaan, disabled state, dan permukaan API publik
+  belum diubah.
+
+Keputusan yang masih menunggu Rinda setelah Tahap 4: D2 (gaya window
+utama), D8 (bahasa dokumentasi), dan grapheme/Unicode (S3). Temuan
+yang masih terbuka: S3, S8 (selebihnya), S9, S10 (selebihnya), S11
+(sebagian tertutup test baru), dan sisa S4/S5 di atas.
+
 ## Syarat sukses review ini
 
 - [x] Batas modul, ergonomi API, kebenaran perilaku, dan kualitas
@@ -319,7 +364,7 @@ diterima diam-diam. Untuk library yang mengklaim human-friendly,
 sanitasi di batas (`begin_frame`, setter style) lebih baik daripada
 geometri negatif yang membingungkan.
 
-**S6. Area interaksi slider/text mencakup labelnya.**
+**S6. Area interaksi slider/text mencakup labelnya.** ✅ *Selesai pada Tahap 4 (2026-12-21); lihat status di atas.*
 `interact` dipanggil dengan rect penuh termasuk label
 (`src/widgets/slider.rs:36`, `src/widgets/text_edit.rs:46`). Untuk
 checkbox itu benar; untuk slider, mengklik label melompatkan nilai ke

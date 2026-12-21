@@ -1,12 +1,14 @@
 //! Widget input teks satu baris sederhana.
 //!
-//! Klik field untuk fokus, ketik untuk menyisipkan karakter di kursor,
+//! Klik field **atau labelnya** untuk fokus (klik label tidak
+//! mengubah isi maupun posisi kursor), ketik untuk menyisipkan
+//! karakter di kursor,
 //! Backspace/Delete menghapus, panah kiri/kanan serta Home/End
 //! menggerakkan kursor, Enter/Escape melepas fokus. Seleksi teks,
 //! clipboard, dan IME belum didukung pada MVP.
 
 use crate::context::FoxGui;
-use crate::draw::DrawCommand;
+use crate::draw::{DrawCommand, MouseCursor};
 use crate::geometry::{Rect, Vec2};
 use crate::id::split_label;
 use crate::input::{Key, MouseButton};
@@ -35,15 +37,26 @@ impl FoxGui {
         let field = Rect::new(rect.min, Vec2::new(field_width, rect.height()));
         let id = self.make_id(label);
 
-        // Klik di luar field melepas fokus field ini.
+        // Klik di luar field DAN labelnya melepas fokus field ini.
+        // Klik pada label memberi fokus lewat `interact` di bawah
+        // tanpa mengubah teks/kursor (S6).
         if self.input().is_mouse_pressed(MouseButton::Left)
-            && !field.contains(self.input().mouse_pos)
+            && !rect.contains(self.input().mouse_pos)
             && self.is_focused(id)
         {
             self.clear_focus();
         }
 
         let mut response = self.interact(id, rect);
+        if response.hovered() && field.contains(self.input().mouse_pos) {
+            self.request_cursor(MouseCursor::Text);
+        }
+        if self.is_suppressed() {
+            // Di dalam window collapsed: tidak mengedit, tidak
+            // menggambar (draw juga ter-suppress di context).
+            response.set_focused(false);
+            return response;
+        }
         let focused = self.is_focused(id);
         response.set_focused(focused);
 

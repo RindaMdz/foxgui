@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 
-use crate::geometry::Vec2;
+use crate::geometry::{Rect, Vec2};
 use crate::id::Id;
 
 /// Berapa frame state persisten widget/window dipertahankan setelah
@@ -32,7 +32,89 @@ pub(crate) const STATE_RETENTION_FRAMES: u64 = 3600;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WindowState {
     pub pos: Vec2,
+    /// Ukuran hasil resize pengguna (atau ukuran awal).
+    pub size: Vec2,
     pub scroll_y: f32,
+    /// Apakah konten disembunyikan (hanya title bar yang tampil).
+    pub collapsed: bool,
+    /// Tinggi konten terukur frame terakhir window terbuka penuh,
+    /// termasuk padding atas+bawah. Dasar batas scroll dan
+    /// geometri scrollbar frame berikutnya.
+    pub content_height: f32,
+}
+
+/// Lebar track scrollbar vertikal window.
+pub(crate) const SCROLLBAR_WIDTH: f32 = 12.0;
+/// Tinggi minimum thumb scrollbar.
+const SCROLLBAR_MIN_THUMB: f32 = 24.0;
+
+/// Geometri track/thumb scrollbar untuk scroll tertentu.
+/// `rect` adalah rect window yang tampil, `content_height` tinggi
+/// konten terukur (termasuk padding), `viewport_height` tinggi area
+/// konten yang terlihat.
+pub(crate) fn scrollbar_geom(
+    rect: Rect,
+    title_height: f32,
+    content_height: f32,
+    viewport_height: f32,
+    scroll_y: f32,
+) -> ScrollbarGeom {
+    let track = Rect::new(
+        Vec2::new(
+            rect.min.x + rect.width() - SCROLLBAR_WIDTH - 2.0,
+            rect.min.y + title_height + 2.0,
+        ),
+        Vec2::new(SCROLLBAR_WIDTH, (viewport_height - 4.0).max(0.0)),
+    );
+    let max_scroll = (content_height - viewport_height).max(0.0);
+    let thumb_height = if content_height > 0.0 {
+        (track.height() * viewport_height / content_height)
+            .clamp(SCROLLBAR_MIN_THUMB.min(track.height()), track.height())
+    } else {
+        track.height()
+    };
+    let travel = (track.height() - thumb_height).max(0.0);
+    let fraction = if max_scroll > 0.0 {
+        (scroll_y / max_scroll).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let thumb = Rect::new(
+        Vec2::new(track.min.x, track.min.y + travel * fraction),
+        Vec2::new(SCROLLBAR_WIDTH, thumb_height),
+    );
+    ScrollbarGeom { track, thumb }
+}
+
+/// Geometri scrollbar vertikal satu window pada frame aktif.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScrollbarGeom {
+    pub track: Rect,
+    pub thumb: Rect,
+}
+
+/// Window yang sedang terbuka pada frame aktif. Disimpan sebagai stack
+/// agar `window_end` (dan penutupan otomatis di `end_frame`) tahu
+/// geometri, status collapse, dan scrollbar yang harus difinalisasi.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WindowFrame {
+    pub id: Id,
+    /// Rect yang benar-benar tampil (tinggi = title bar saat collapsed).
+    pub rect: Rect,
+    pub title_height: f32,
+    pub collapsed: bool,
+    /// Window ini berada di dalam window collapsed: tidak digambar,
+    /// tidak interaktif, tetapi begin/end tetap seimbang.
+    pub suppressed: bool,
+    /// Padding konten saat window dimulai.
+    pub padding: Vec2,
+    /// Scroll yang dipakai frame ini.
+    pub scroll_y: f32,
+    /// Scrollbar yang perlu digambar di akhir window, bila ada.
+    pub scrollbar: Option<ScrollbarGeom>,
+    /// Scrollbar sedang di-hover/diseret (untuk warna thumb).
+    pub scrollbar_hot: bool,
+    pub scrollbar_active: bool,
 }
 
 /// Seluruh state internal [`crate::FoxGui`]. Tidak ada global state:
@@ -52,6 +134,19 @@ pub(crate) struct GuiState {
     /// Offset drag saat title bar window mulai diseret
     /// (posisi mouse relatif terhadap sudut window).
     pub window_drag_offset: Option<Vec2>,
+    /// Drag resize yang sedang berjalan:
+    /// (id zona resize, posisi mouse awal, ukuran window awal,
+    /// ubah lebar, ubah tinggi).
+    pub window_resize_drag: Option<(Id, Vec2, Vec2, bool, bool)>,
+    /// Drag thumb scrollbar yang sedang berjalan:
+    /// (id scrollbar, offset mouse dari tepi atas thumb).
+    pub scrollbar_drag: Option<(Id, f32)>,
+    /// Tekanan title bar terakhir untuk deteksi klik ganda collapse:
+    /// (id window, waktu elapsed, posisi mouse).
+    pub last_title_press: Option<(Id, f32, Vec2)>,
+    /// Slider yang drag-nya dimulai di atas track (bukan labelnya).
+    /// Hanya slider ini yang nilainya mengikuti mouse.
+    pub slider_drag_id: Option<Id>,
     /// Frame terakhir setiap widget interaktif terlihat.
     pub last_seen: HashMap<Id, u64>,
 }
@@ -76,6 +171,9 @@ impl GuiState {
                 // Drag window yang widgetnya hilang ikut dibatalkan,
                 // agar offset lama tidak menempel ke drag berikutnya.
                 self.window_drag_offset = None;
+                self.window_resize_drag = None;
+                self.scrollbar_drag = None;
+                self.slider_drag_id = None;
             }
         }
         if let Some(focused) = self.focused {
@@ -143,7 +241,10 @@ mod tests {
             window,
             WindowState {
                 pos: Vec2::new(10.0, 10.0),
+                size: Vec2::new(340.0, 260.0),
                 scroll_y: 0.0,
+                collapsed: false,
+                content_height: 0.0,
             },
         );
         state.text_cursors.insert(window, 3);

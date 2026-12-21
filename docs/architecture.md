@@ -211,18 +211,35 @@ pesan jelas di semua build (keputusan D1), `WindowBuilder`/`Button`/
 didefinisikan: tidak ada yang didorong dan `window_end` tidak boleh
 dipanggil.
 
-## Scroll
+## Window: collapse, resize, scroll (Tahap 4)
+
+State persisten window (`WindowState`) menyimpan posisi, ukuran,
+status collapsed, scroll, dan tinggi konten terukur frame terakhir.
+Collapse lewat chevron kanan title bar atau klik ganda title bar;
+saat collapsed `begin()` tetap `true` dan `window_end()` tetap
+wajib, tetapi konten yang dibangun di dalamnya ter-*suppress*:
+tidak digambar, tidak interaktif, tidak menggeser layout, dan rect
+yang didaftarkan untuk oklusi hanya setinggi title bar. Resize dari
+tepi kanan/bawah/sudut kanan-bawah mengubah ukuran persisten dengan
+batas minimum `MIN_WINDOW_SIZE`; bentuk kursor diminta core lewat
+`DrawData::mouse_cursor` dan diterapkan backend. Interaksi chrome
+(sudut resize, scrollbar, tepi resize, chevron, title bar)
+diinteraksikan sebelum konten dengan aturan first-wins, sehingga
+menang atas widget yang tumpang tindih di dekat tepi.
 
 `Input::scroll_delta.y` positif berarti gulir ke bawah, dalam satuan
 "notch"/baris roda mouse. Window teratas di bawah mouse menggeser
 kontennya 24 piksel per satuan dan men-clip konten ke area window;
-window yang tertutup window lain tidak ikut bergulir. Belum ada
-scrollbar visual dan belum ada batas bawah scroll berdasarkan tinggi
-konten (konten dapat digulir melewati ujungnya).
+window yang tertutup window lain tidak ikut bergulir. Tinggi konten
+diukur di `window_end`; scroll selalu di-clamp ke
+`0..=content_height - viewport`, dan scrollbar vertikal (thumb
+proporsional yang dapat diseret, klik track melompat satu halaman)
+tampil hanya saat konten melebihi viewport, dengan lebar konten
+dikurangi lebar scrollbar agar widget tidak berada di bawahnya.
 
 ## Yang sengaja belum ada
 
-Seleksi teks/clipboard/IME, collapse & resize window, menu, tabel,
+Seleksi teks/clipboard/IME, close window, menu, tabel,
 docking, layout lanjutan, animasi, dan aksesibilitas. (Font
 atlas/metrik teks asli selesai di Tahap 3 lewat atlas internal
 glyphon + `CosmicTextMeasurer`; shaping kompleks/RTL mengikuti

@@ -194,12 +194,18 @@ fn k2_only_topmost_overlapping_window_scrolls() {
             .size(Vec2::new(340.0, 260.0))
             .show(|gui| {
                 bawah_y = Some(gui.label("Konten bawah").rect().min.y);
+                for i in 0..30 {
+                    gui.label(&format!("Baris bawah {i}"));
+                }
             });
         gui.window("Atas")
             .position(Vec2::new(20.0, 20.0))
             .size(Vec2::new(340.0, 260.0))
             .show(|gui| {
                 atas_y = Some(gui.label("Konten atas").rect().min.y);
+                for i in 0..30 {
+                    gui.label(&format!("Baris atas {i}"));
+                }
             });
         gui.end_frame();
         (bawah_y.expect("bawah"), atas_y.expect("atas"))

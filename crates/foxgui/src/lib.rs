@@ -69,7 +69,7 @@ pub mod widget;
 pub mod widgets;
 
 pub use context::FoxGui;
-pub use draw::{DrawCommand, DrawData, DrawList, DrawSummary};
+pub use draw::{DrawCommand, DrawData, DrawList, DrawSummary, MouseCursor};
 pub use geometry::{Rect, Vec2};
 pub use id::Id;
 pub use input::{Input, Key, MouseButton};
@@ -77,4 +77,4 @@ pub use response::Response;
 pub use style::{Color, Colors, Style};
 pub use text::{ApproxTextMeasurer, TextMeasurer};
 pub use widget::Widget;
-pub use widgets::{Button, Label, WindowBuilder};
+pub use widgets::{Button, Label, WindowBuilder, MIN_WINDOW_SIZE};

@@ -44,6 +44,32 @@
 use crate::geometry::{Rect, Vec2};
 use crate::style::Color;
 
+/// Bentuk kursor mouse yang diminta core untuk frame ini.
+///
+/// Core hanya *meminta*; backend platform yang menerapkannya ke
+/// kursor sistem (mis. `CursorIcon` winit). Permintaan disampaikan
+/// lewat [`DrawData::mouse_cursor`] dan berlaku sampai frame
+/// berikutnya menggantinya. Backend yang tidak mendukung suatu
+/// bentuk boleh jatuh ke kursor bawaan.
+///
+/// `#[non_exhaustive]`: bentuk baru dapat ditambahkan tanpa breaking
+/// change; backend wajib menyediakan lengan wildcard `_`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum MouseCursor {
+    /// Kursor panah bawaan.
+    #[default]
+    Default,
+    /// Kursor teks (I-beam) di atas field input teks.
+    Text,
+    /// Panah dua arah horizontal (resize tepi kanan/kiri).
+    ResizeHorizontal,
+    /// Panah dua arah vertikal (resize tepi bawah/atas).
+    ResizeVertical,
+    /// Panah dua arah diagonal (resize sudut kanan-bawah).
+    ResizeDiagonal,
+}
+
 /// Satu perintah gambar primitif.
 ///
 /// `#[non_exhaustive]`: varian baru (mis. gambar/texture) dapat
@@ -264,6 +290,11 @@ pub struct DrawData {
     /// geometri logis dengan nilai ini tepat satu kali untuk
     /// mendapatkan piksel fisik framebuffer.
     pub pixels_per_point: f32,
+    /// Bentuk kursor mouse yang diminta core frame ini (mis. panah
+    /// resize di tepi window, I-beam di atas input teks). Backend
+    /// platform menerapkannya setelah `end_frame`; lihat
+    /// [`MouseCursor`].
+    pub mouse_cursor: MouseCursor,
 }
 
 impl DrawData {

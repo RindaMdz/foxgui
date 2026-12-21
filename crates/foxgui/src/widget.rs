@@ -6,6 +6,13 @@
 //! jalur ekstensi: tipe apa pun yang mengimplementasikannya dapat
 //! ditampilkan dengan `gui.add(widget)`, termasuk widget buatan pengguna
 //! yang dibangun dari widget bawaan.
+//!
+//! Batasan yang disengaja (temuan S2 review arsitektur): widget kustom
+//! saat ini hanya dapat **mengomposisikan** widget bawaan dan layout
+//! publik. Primitif low-level (alokasi rect sendiri, draw command
+//! sendiri, logika klik bersama) masih internal crate; membuka akses
+//! itu adalah keputusan desain tersendiri (D6) yang belum diambil,
+//! agar permukaan API publik tidak terkunci terlalu dini.
 
 use crate::context::FoxGui;
 use crate::response::Response;

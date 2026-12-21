@@ -132,6 +132,9 @@ fn scrolling_inside_window_moves_content_up() {
         let mut rect = None;
         gui.window("Gulir").show(|gui| {
             rect = Some(gui.label("Konten").rect());
+            for i in 0..30 {
+                gui.label(&format!("Baris {i}"));
+            }
         });
         gui.end_frame();
         rect.expect("rect label").min.y

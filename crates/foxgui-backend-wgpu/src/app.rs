@@ -26,14 +26,14 @@
 use crate::platform::InputAccumulator;
 use crate::renderer::WgpuRenderer;
 use crate::text::{FontConfig, SharedFontSystem};
-use foxgui::{Color, FoxGui};
+use foxgui::{Color, FoxGui, MouseCursor};
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorIcon, Window, WindowId};
 
 /// Konfigurasi window aplikasi FoxGui.
 #[derive(Debug, Clone)]
@@ -295,6 +295,15 @@ impl WindowState {
         self.gui.begin_frame(input);
         ui(&mut self.gui);
         let draw_data = self.gui.end_frame();
+        // Core meminta bentuk kursor (resize tepi window, I-beam
+        // teks); backend menerapkannya ke kursor sistem.
+        self.window.set_cursor(match draw_data.mouse_cursor {
+            MouseCursor::Text => CursorIcon::Text,
+            MouseCursor::ResizeHorizontal => CursorIcon::EwResize,
+            MouseCursor::ResizeVertical => CursorIcon::NsResize,
+            MouseCursor::ResizeDiagonal => CursorIcon::NwseResize,
+            _ => CursorIcon::Default,
+        });
 
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
