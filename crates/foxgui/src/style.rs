@@ -183,13 +183,14 @@ impl Style {
     pub(crate) fn sanitize(&mut self) {
         fn non_negative(value: f32) -> f32 {
             if value.is_finite() {
-                value.max(0.0)
+                // Bounded so geometry sums cannot overflow.
+                value.clamp(0.0, 10_000.0)
             } else {
                 0.0
             }
         }
         self.font_size = if self.font_size.is_finite() {
-            self.font_size.max(1.0)
+            self.font_size.clamp(1.0, 1_000.0)
         } else {
             16.0
         };

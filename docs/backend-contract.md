@@ -36,7 +36,8 @@ dan tidak menggambar apa pun sendiri.
     `Input`. Scroll dan delta time tidak diskalakan.
   - Core **tidak pernah** mengalikan geometri dengan faktor itu. Core
     hanya mensanitasinya (nilai tidak berhingga atau tidak positif
-    menjadi `1.0`) dan meneruskannya ke `DrawData::pixels_per_point`.
+    menjadi `1.0`, nilai berhingga di-clamp ke `0.1..=16.0`) dan
+    meneruskannya ke `DrawData::pixels_per_point`.
   - Backend renderer **mengalikan** seluruh geometri logis dengan
     `DrawData::pixels_per_point` tepat satu kali untuk mendapatkan
     piksel fisik framebuffer — termasuk posisi, ukuran, `font_size`,
@@ -195,6 +196,16 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
 - `mouse_pos`, `window_size`: piksel logis (butir 2). Mouse di luar
   area gambar boleh dilaporkan apa adanya (termasuk negatif); core
   menangani hit-test-nya.
+- **Sanitasi satu pintu**: di `begin_frame` core mensanitasi semua
+  nilai numerik `Input` agar NaN/inf tidak pernah mencapai layout,
+  state scroll, atau `DrawData`. Aturannya: sumbu `window_size`
+  tidak berhingga/negatif menjadi `0.0`; komponen `mouse_pos` tidak
+  berhingga menjadi posisi jauh di luar area; komponen
+  `scroll_delta` tidak berhingga menjadi `0.0` (tidak mereset
+  scroll yang sudah ada); `delta_time` tidak berhingga/negatif
+  menjadi `0.0` dan di-clamp maksimal 1 detik; `pixels_per_point`
+  seperti butir 2. Nilai wajar diteruskan apa adanya, dan hasil
+  sanitasi itulah yang terlihat lewat `gui.input()`.
 - `mouse_pressed`/`mouse_released`: event edge pada frame ini;
   `mouse_down`: keadaan ditahan saat ini. Indeks `[kiri, kanan, tengah]`.
 - `scroll_delta.y` positif berarti gulir ke bawah, dalam satuan
@@ -203,6 +214,11 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
 - `keys_pressed`/`keys_down`: tombol yang dikenali core (`Key`,
   `#[non_exhaustive]` — backend memetakan tombol platform ke varian
   terdekat dan mengabaikan yang tidak ada padanannya).
+  `keys_pressed` berisi **satu entri per event tekan, termasuk key
+  repeat**, dalam urutan event: Backspace yang dilaporkan dua kali
+  dalam satu frame menghapus dua kali. Backend tidak boleh
+  mendeduplikasi repeat. `keys_down` adalah himpunan tombol yang
+  sedang ditahan (tiap tombol maksimal satu entri).
 - `text_input`: karakter yang benar-benar diketik frame ini, sudah
   memperhitungkan layout keyboard/IME oleh platform.
 - `modifiers`: keadaan Shift/Ctrl/Alt/Super frame ini
@@ -210,6 +226,12 @@ Clipping adalah stack yang semantiknya sudah dihitung core:
   dan **tidak** melaporkan ketikan shortcut (Ctrl/Cmd+huruf)
   sebagai `text_input`; core memakai Shift untuk memperluas
   seleksi teks dan Ctrl/Super+A (`Key::A`) untuk pilih semua.
+  Pengecualiannya **AltGr**: di Windows AltGr dilaporkan sebagai
+  Ctrl+Alt dan menghasilkan karakter ketikan (mis. `@`, `€`,
+  kurung) pada banyak layout, jadi backend **wajib** melaporkan
+  karakter AltGr sebagai `text_input` dan core memperlakukannya
+  sebagai teks, bukan shortcut (termasuk tidak memicu pilih
+  semua).
 - `delta_time`: detik sejak frame sebelumnya.
 - `wants_mouse_input()` / `wants_keyboard_input()` dibaca **setelah**
   `end_frame` untuk memutuskan routing event berikutnya: bila `true`,
@@ -235,7 +257,12 @@ arsitektur; bukan hanya `debug_assert`):
 - `end_frame` tanpa frame aktif;
 - `window_end` tanpa window yang terbuka;
 - `pop_id`/`end_horizontal`/`end_vertical` yang tidak seimbang, atau
-  arah layout yang tidak berpasangan.
+  arah layout yang tidak berpasangan;
+- `push_id`/`begin_horizontal`/`begin_vertical` yang lupa ditutup:
+  terdeteksi saat `window_end` bila terjadi di dalam window
+  (termasuk window collapsed/suppressed, yang kontennya tetap
+  dibangun), atau di `end_frame` bila di tingkat atas. Scope yang
+  dibuka sebelum window dan ditutup sesudahnya tetap sah.
 
 Query murni (`style`, `measure_text`, `wants_*`, `frame_count`, …)
 boleh dipanggil kapan pun. `WindowBuilder`, `Button`, dan `Label`

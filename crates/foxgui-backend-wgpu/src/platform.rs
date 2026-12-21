@@ -69,6 +69,14 @@ pub fn scroll_to_core(delta: MouseScrollDelta) -> Vec2 {
     }
 }
 
+/// Whether a keystroke with these modifiers is a shortcut whose
+/// text must not be reported as typed input. Ctrl+Alt is AltGr
+/// (as Windows reports it), which produces typed characters on
+/// many layouts, so it is not a shortcut.
+fn is_shortcut(modifiers: Modifiers) -> bool {
+    modifiers.command() && !(modifiers.ctrl && modifiers.alt && !modifiers.super_key)
+}
+
 fn mouse_index(button: MouseButton) -> Option<usize> {
     match button {
         MouseButton::Left => Some(0),
@@ -241,7 +249,10 @@ impl InputAccumulator {
             }
         }
         // Shortcut keystrokes (Ctrl/Cmd+...) are not typed text.
-        if event.state == ElementState::Pressed && !self.modifiers.command() {
+        // AltGr is the exception: Windows reports it as Ctrl+Alt
+        // and layouts use it to type characters (@, €, brackets),
+        // so text produced with Ctrl+Alt is reported as typed.
+        if event.state == ElementState::Pressed && !is_shortcut(self.modifiers) {
             if let Some(text) = &event.text {
                 // Control characters (Enter, Tab, Backspace, Escape)
                 // are already represented by keys_pressed; do not put them in
@@ -362,6 +373,29 @@ mod tests {
         assert!(input.mouse_down[0]);
         assert_eq!(input.scroll_delta, Vec2::ZERO);
         assert_eq!(input.mouse_pos, Vec2::new(200.0, 100.0));
+    }
+
+    #[test]
+    fn altgr_is_text_not_shortcut() {
+        let altgr = Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Modifiers::NONE
+        };
+        assert!(!is_shortcut(altgr), "Ctrl+Alt (AltGr) produces text");
+        assert!(is_shortcut(Modifiers::CTRL));
+        assert!(is_shortcut(Modifiers {
+            super_key: true,
+            ..Modifiers::NONE
+        }));
+        assert!(is_shortcut(Modifiers {
+            ctrl: true,
+            alt: true,
+            super_key: true,
+            ..Modifiers::NONE
+        }));
+        assert!(!is_shortcut(Modifiers::NONE));
+        assert!(!is_shortcut(Modifiers::SHIFT));
     }
 
     #[test]

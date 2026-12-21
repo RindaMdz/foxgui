@@ -193,10 +193,15 @@ impl FoxGui {
     /// After this, call widgets, then finish with
     /// [`FoxGui::end_frame`].
     ///
-    /// `input.pixels_per_point` is sanitized here (non-finite/non-
-    /// positive becomes `1.0`) and passed through unchanged to
+    /// The input is sanitized here at one point: non-finite or
+    /// out-of-range `window_size`, `mouse_pos`, `scroll_delta`,
+    /// `delta_time`, and `pixels_per_point` values are replaced or
+    /// clamped (see the [`Input`] field documentation), so they
+    /// never reach layout, scroll state, or [`DrawData`].
+    /// `pixels_per_point` is passed through to
     /// [`DrawData::pixels_per_point`]; the core does not use that
-    /// factor for any geometry.
+    /// factor for any geometry. `keys_pressed` entries are kept
+    /// as reported, including key repeats.
     ///
     /// # Panics
     ///
@@ -207,13 +212,13 @@ impl FoxGui {
             !self.frame_active,
             "FoxGui: begin_frame dipanggil dua kali tanpa end_frame di antaranya"
         );
-        input.pixels_per_point = input.effective_pixels_per_point();
-        // The style and key list are sanitized at the frame boundary
-        // so invalid values from the application/backend do not
-        // propagate into negative geometry or duplicate text edits
-        // (S5/S10).
+        // One sanitization point at the frame boundary: invalid
+        // numeric input from the application/backend does not
+        // propagate into geometry, scroll state, or DrawData.
+        // Key repeats in `keys_pressed` are deliberately kept:
+        // one entry per press event.
+        input.sanitize();
         self.style.sanitize();
-        input.keys_pressed.dedup();
         self.mouse_cursor = MouseCursor::Default;
         self.seen_interactive_ids.clear();
         // A fresh left-button press releases keyboard focus unless a
@@ -224,7 +229,8 @@ impl FoxGui {
         if input.is_mouse_pressed(MouseButton::Left) {
             self.state.focused = None;
         }
-        self.elapsed_time += input.delta_time.max(0.0);
+        // `delta_time` is already sanitized to a finite 0.0..=1.0.
+        self.elapsed_time += input.delta_time;
         self.frame_count += 1;
         self.input = input;
         self.draw_list.clear();
@@ -257,7 +263,10 @@ impl FoxGui {
     /// # Panics
     ///
     /// Panics if there is no active frame (no `begin_frame` yet, or
-    /// `end_frame` was already called for this frame).
+    /// `end_frame` was already called for this frame), or if a
+    /// `push_id`/`begin_horizontal`/`begin_vertical` was left
+    /// unbalanced in this frame — unbalanced stacks are an
+    /// application bug and must not leak into the next frame.
     pub fn end_frame(&mut self) -> DrawData {
         assert!(
             self.frame_active,
@@ -265,6 +274,24 @@ impl FoxGui {
         );
         while !self.window_stack.is_empty() {
             self.close_window();
+        }
+        // After all windows are closed, only the frame's base
+        // scopes may remain. Anything deeper is an unbalanced
+        // push_id/begin_horizontal/begin_vertical from application
+        // code; panic loudly instead of silently discarding it.
+        // Clean up first so the context stays usable if the panic
+        // is caught.
+        let depths = self.stack_depths();
+        if depths != (1, 1, 1) {
+            self.layout_stack.clear();
+            self.id_stack.clear();
+            self.clip_stack.clear();
+            self.frame_active = false;
+            self.prev_windows = std::mem::take(&mut self.current_windows);
+            self.state.end_frame_cleanup(self.frame_count);
+            panic!(
+                "FoxGui: unbalanced push/pop at end_frame                  (id/layout/clip stack depths {depths:?}, expected (1, 1, 1));                  balance every push_id with pop_id and every                  begin_horizontal/begin_vertical with its end_ counterpart                  within the same frame"
+            );
         }
         self.layout_stack.clear();
         self.id_stack.clear();
@@ -331,7 +358,13 @@ impl FoxGui {
     /// form of [`FoxGui::push_id`]; `pop_id` cannot be forgotten).
     pub fn with_id<R>(&mut self, label: &str, content: impl FnOnce(&mut Self) -> R) -> R {
         self.push_id(label);
+        let scope = self.id_stack.last().copied();
         let result = content(self);
+        assert_eq!(
+            self.id_stack.last().copied(),
+            scope,
+            "FoxGui: unbalanced push_id/pop_id inside with_id closure;              balance every push_id with pop_id inside the closure"
+        );
         self.pop_id();
         result
     }
@@ -339,7 +372,13 @@ impl FoxGui {
     /// Like [`FoxGui::with_id`], with a numeric index.
     pub fn with_id_index<R>(&mut self, index: usize, content: impl FnOnce(&mut Self) -> R) -> R {
         self.push_id_index(index);
+        let scope = self.id_stack.last().copied();
         let result = content(self);
+        assert_eq!(
+            self.id_stack.last().copied(),
+            scope,
+            "FoxGui: unbalanced push_id/pop_id inside with_id_index closure;              balance every push_id with pop_id inside the closure"
+        );
         self.pop_id();
         result
     }
@@ -356,11 +395,25 @@ impl FoxGui {
             .unwrap_or(Vec2::ZERO)
     }
 
-    /// Moves the layout cursor manually.
+    /// Moves the layout cursor manually. Non-finite components
+    /// keep the current cursor component instead of poisoning
+    /// subsequent geometry.
     pub fn set_cursor_pos(&mut self, pos: Vec2) {
         self.ensure_layout();
         if let Some(frame) = self.layout_stack.last_mut() {
-            frame.cursor = pos;
+            frame.cursor = Vec2::new(
+                if pos.x.is_finite() {
+                    pos.x.clamp(-1_000_000.0, 1_000_000.0)
+                } else {
+                    frame.cursor.x
+                },
+                if pos.y.is_finite() {
+                    pos.y.clamp(-1_000_000.0, 1_000_000.0)
+                } else {
+                    frame.cursor.y
+                },
+            );
+            let pos = frame.cursor;
             // Synchronize the origin so remaining_width and used
             // width are computed from this manual position (S5).
             frame.start_x = pos.x;
@@ -386,9 +439,14 @@ impl FoxGui {
     }
 
     /// Adds empty space of `amount` pixels along the active layout
-    /// direction.
+    /// direction. A non-finite `amount` adds nothing.
     pub fn add_space(&mut self, amount: f32) {
         self.ensure_layout();
+        let amount = if amount.is_finite() {
+            amount.clamp(-1_000_000.0, 1_000_000.0)
+        } else {
+            0.0
+        };
         let direction = self.current_direction();
         if let Some(frame) = self.layout_stack.last_mut() {
             match direction {
@@ -688,6 +746,15 @@ impl FoxGui {
         self.window_stack.push(frame);
     }
 
+    /// Current depths of the (id, layout, clip) stacks.
+    pub(crate) fn stack_depths(&self) -> (usize, usize, usize) {
+        (
+            self.id_stack.len(),
+            self.layout_stack.len(),
+            self.clip_stack.len(),
+        )
+    }
+
     pub(crate) fn open_window_count(&self) -> usize {
         self.window_stack.len()
     }
@@ -707,6 +774,24 @@ impl FoxGui {
         let Some(frame) = self.window_stack.pop() else {
             return;
         };
+        // The window pushed exactly one id scope, one layout frame,
+        // and one clip. If the stacks are not exactly one deeper
+        // than at window entry, application code left a push/pop
+        // unbalanced inside the window (or popped the window's own
+        // scope); panic here, where the bug is, instead of letting
+        // it shift the identity/layout of everything after the
+        // window. This applies equally to collapsed and suppressed
+        // windows, whose content still runs.
+        let depths = self.stack_depths();
+        let expected = (
+            frame.stack_depths.0 + 1,
+            frame.stack_depths.1 + 1,
+            frame.stack_depths.2 + 1,
+        );
+        assert_eq!(
+            depths, expected,
+            "FoxGui: unbalanced push/pop inside window (id/layout/clip stack              depths {depths:?}, expected {expected:?}); balance every push_id              with pop_id and every begin_horizontal/begin_vertical with its              end_ counterpart before window_end"
+        );
         let layout = self.pop_layout_frame();
         if !frame.collapsed && !frame.suppressed {
             if let Some(layout) = layout {

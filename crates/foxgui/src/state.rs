@@ -117,6 +117,13 @@ pub(crate) struct WindowFrame {
     /// Scrollbar is hovered/dragged (for the thumb color).
     pub scrollbar_hot: bool,
     pub scrollbar_active: bool,
+    /// Depths of the (id, layout, clip) stacks before this window
+    /// pushed its own scope. At `window_end` each stack must be
+    /// exactly one deeper; anything else means the application
+    /// left a `push_id`/`begin_horizontal`/… unbalanced inside
+    /// the window (or popped the window's own scope), which
+    /// panics instead of leaking into the rest of the frame.
+    pub stack_depths: (usize, usize, usize),
 }
 
 /// Persistent editing state of one text input: cursor and

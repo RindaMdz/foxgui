@@ -312,6 +312,9 @@ impl FoxGui {
 
     pub(crate) fn begin_window(&mut self, title: &str, options: WindowOptions) -> bool {
         self.ensure_layout();
+        // Stack depths before this window pushes its own scopes;
+        // checked again in `close_window` for balance.
+        let stack_depths = self.stack_depths();
         let parent_suppressed = self.is_suppressed();
         let (display, _) = split_label(title);
         let id = self.make_id(title);
@@ -346,6 +349,16 @@ impl FoxGui {
                 state.collapsed = controlled;
             }
             state.size = sanitize_window_size(state.size);
+            state.pos = sanitize_window_pos(state.pos, Vec2::new(cascade, cascade));
+            // A scroll offset poisoned by earlier invalid input
+            // must not stick; finite values are clamped later
+            // against the content bounds.
+            if !state.scroll_y.is_finite() {
+                state.scroll_y = 0.0;
+            }
+            if !state.content_height.is_finite() || state.content_height < 0.0 {
+                state.content_height = 0.0;
+            }
             (state.pos, state.size, state.collapsed, state.content_height)
         };
 
@@ -372,6 +385,7 @@ impl FoxGui {
                 scrollbar: None,
                 scrollbar_hot: false,
                 scrollbar_active: false,
+                stack_depths,
             });
             return true;
         }
@@ -704,6 +718,7 @@ impl FoxGui {
             scrollbar,
             scrollbar_hot,
             scrollbar_active,
+            stack_depths,
         });
         true
     }
@@ -718,11 +733,12 @@ impl FoxGui {
 
     fn set_scroll(&mut self, id: Id, value: f32, max_scroll: f32) {
         if let Some(state) = self.state_mut().windows.get_mut(&id) {
-            state.scroll_y = if value.is_finite() {
-                value.clamp(0.0, max_scroll)
-            } else {
-                0.0
-            };
+            // A non-finite target (e.g. from a NaN scroll delta
+            // that slipped past input sanitization) keeps the
+            // current offset instead of resetting it to the top.
+            if value.is_finite() {
+                state.scroll_y = value.clamp(0.0, max_scroll);
+            }
         }
     }
 
@@ -768,11 +784,12 @@ impl FoxGui {
     }
 }
 
-/// A valid window size: finite and not below the minimum.
+/// A valid window size: finite, not below the minimum, and
+/// bounded so geometry sums cannot overflow to infinity.
 fn sanitize_window_size(size: Vec2) -> Vec2 {
     fn axis(value: f32, min: f32, fallback: f32) -> f32 {
         if value.is_finite() {
-            value.max(min)
+            value.clamp(min, 1_000_000.0)
         } else {
             fallback
         }
@@ -781,6 +798,21 @@ fn sanitize_window_size(size: Vec2) -> Vec2 {
         axis(size.x, MIN_WINDOW_SIZE.x, DEFAULT_SIZE.x),
         axis(size.y, MIN_WINDOW_SIZE.y, DEFAULT_SIZE.y),
     )
+}
+
+/// A valid window position: finite per axis. A non-finite axis
+/// (from an explicit/initial position, or a poisoned drag) falls
+/// back to the cascade position so the window stays reachable
+/// instead of emitting NaN/inf draw commands forever.
+fn sanitize_window_pos(pos: Vec2, fallback: Vec2) -> Vec2 {
+    fn axis(value: f32, fallback: f32) -> f32 {
+        if value.is_finite() {
+            value.clamp(-1_000_000.0, 1_000_000.0)
+        } else {
+            fallback
+        }
+    }
+    Vec2::new(axis(pos.x, fallback.x), axis(pos.y, fallback.y))
 }
 
 /// Clamps a dragged position so the title bar always remains

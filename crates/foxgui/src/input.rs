@@ -116,6 +116,24 @@ impl Modifiers {
     pub fn command(&self) -> bool {
         self.ctrl || self.super_key
     }
+
+    /// Whether this is the AltGr combination: Ctrl+Alt held
+    /// together (without Super).
+    ///
+    /// On Windows, AltGr is reported to applications as Ctrl+Alt,
+    /// and layouts use it to type characters such as `@`, `€`, or
+    /// `[`/`]`. Text produced with this combination is therefore
+    /// typed text, not a shortcut, even though Ctrl is held.
+    pub fn is_altgr(&self) -> bool {
+        self.ctrl && self.alt && !self.super_key
+    }
+
+    /// Whether typed text should be treated as a shortcut rather
+    /// than inserted: a command modifier is held, but not as part
+    /// of the AltGr combination (see [`Modifiers::is_altgr`]).
+    pub(crate) fn is_shortcut(&self) -> bool {
+        self.command() && !self.is_altgr()
+    }
 }
 
 /// An input snapshot for one frame.
@@ -142,6 +160,9 @@ impl Modifiers {
 #[non_exhaustive]
 pub struct Input {
     /// Mouse position in logical pixels, top-left origin.
+    /// Non-finite components are sanitized in `begin_frame` to a
+    /// far-outside position, so they never reach hit-testing or
+    /// draw commands.
     pub mouse_pos: Vec2,
     /// Buttons currently held down: `[left, right, middle]`.
     pub mouse_down: [bool; 3],
@@ -150,10 +171,16 @@ pub struct Input {
     /// Buttons newly released on this frame.
     pub mouse_released: [bool; 3],
     /// This frame's scroll delta. Positive `y` = scroll down.
+    /// Non-finite components are sanitized to `0.0` in
+    /// `begin_frame` (they do not reset any scroll position).
     pub scroll_delta: Vec2,
-    /// Keyboard keys newly pressed on this frame.
+    /// Keyboard key press events on this frame, in event order.
+    ///
+    /// One entry per press event, **including key repeats**: a
+    /// held Backspace reported twice in one frame appears twice
+    /// and deletes twice. Backends must not deduplicate repeats.
     pub keys_pressed: Vec<Key>,
-    /// Keyboard keys currently held down.
+    /// Keyboard keys currently held down (each key at most once).
     pub keys_down: Vec<Key>,
     /// Text characters typed on this frame.
     pub text_input: String,
@@ -161,11 +188,17 @@ pub struct Input {
     ///
     /// Backends must not also report shortcut keystrokes as typed
     /// text: with Ctrl/Cmd held, `text_input` should not contain
-    /// the shortcut letter (see `docs/backend-contract.md`).
+    /// the shortcut letter (see `docs/backend-contract.md`). The
+    /// exception is AltGr (Ctrl+Alt, see [`Modifiers::is_altgr`]):
+    /// characters it produces are typed text and must be reported.
     pub modifiers: Modifiers,
-    /// Duration of the previous frame in seconds.
+    /// Duration of the previous frame in seconds. Sanitized in
+    /// `begin_frame`: non-finite or negative values become `0.0`,
+    /// and the value is clamped to at most one second.
     pub delta_time: f32,
-    /// Drawing area size in logical pixels.
+    /// Drawing area size in logical pixels. Sanitized in
+    /// `begin_frame`: each axis is finite and non-negative
+    /// (non-finite or negative axes become `0.0`).
     pub window_size: Vec2,
     /// DPI scale factor: how many physical pixels per logical pixel
     /// (e.g. `2.0` on a Retina/HiDPI display, `1.0` on a regular display).
@@ -175,7 +208,8 @@ pub struct Input {
     /// forwards it to [`crate::DrawData::pixels_per_point`] so the
     /// renderer can multiply logical coordinates into physical ones exactly
     /// once. Non-finite or non-positive values are sanitized by the
-    /// core to `1.0` in `begin_frame`.
+    /// core to `1.0` in `begin_frame`, and finite values are
+    /// clamped to `0.1..=16.0`.
     pub pixels_per_point: f32,
 }
 
@@ -231,13 +265,72 @@ impl Input {
 
     /// The effective DPI scale factor: [`Input::pixels_per_point`]
     /// after sanitization (non-finite/non-positive values become
-    /// `1.0`). This is the value the core uses and forwards.
+    /// `1.0`, finite values are clamped to `0.1..=16.0`). This is
+    /// the value the core uses and forwards.
     pub fn effective_pixels_per_point(&self) -> f32 {
         if self.pixels_per_point.is_finite() && self.pixels_per_point > 0.0 {
-            self.pixels_per_point
+            self.pixels_per_point.clamp(0.1, 16.0)
         } else {
             1.0
         }
+    }
+
+    /// Sanitizes every numeric field in place. Called once by
+    /// `FoxGui::begin_frame`, so no NaN/inf from the backend or
+    /// application can reach layout, hit-testing, scroll state, or
+    /// `DrawData`. Reasonable values pass through unchanged; the
+    /// exact rules are documented on each field.
+    pub(crate) fn sanitize(&mut self) {
+        // Sizes: finite, non-negative, and bounded so downstream
+        // geometry sums cannot overflow to infinity.
+        fn size_axis(value: f32) -> f32 {
+            if value.is_finite() {
+                value.clamp(0.0, 1_000_000.0)
+            } else {
+                0.0
+            }
+        }
+        // Positions may legitimately be outside the drawing area
+        // (mouse left the window), but must stay finite.
+        fn pos_axis(value: f32) -> f32 {
+            if value.is_finite() {
+                value.clamp(-1_000_000.0, 1_000_000.0)
+            } else {
+                -10_000.0
+            }
+        }
+        // Deltas: a non-finite component means "no movement on
+        // this axis", never a reset of accumulated state.
+        fn delta_axis(value: f32) -> f32 {
+            if value.is_finite() {
+                value.clamp(-10_000.0, 10_000.0)
+            } else {
+                0.0
+            }
+        }
+        self.window_size = Vec2::new(size_axis(self.window_size.x), size_axis(self.window_size.y));
+        self.mouse_pos = Vec2::new(pos_axis(self.mouse_pos.x), pos_axis(self.mouse_pos.y));
+        self.scroll_delta = Vec2::new(
+            delta_axis(self.scroll_delta.x),
+            delta_axis(self.scroll_delta.y),
+        );
+        self.delta_time = if self.delta_time.is_finite() {
+            self.delta_time.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.pixels_per_point = self.effective_pixels_per_point();
+        // `keys_pressed` keeps one entry per press event including
+        // repeats, in order. `keys_down` is a set: unique entries.
+        let mut seen: Vec<Key> = Vec::with_capacity(self.keys_down.len());
+        self.keys_down.retain(|key| {
+            if seen.contains(key) {
+                false
+            } else {
+                seen.push(*key);
+                true
+            }
+        });
     }
 
     /// Return the same input with a given DPI scale factor.

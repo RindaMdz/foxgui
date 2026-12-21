@@ -23,6 +23,14 @@
 //! is the least surprising behavior: the label is a caption,
 //! not part of the track (finding S6 of the architecture review).
 //!
+//! Inside a collapsed window (suppressed content) a slider does
+//! not touch the application's value at all — not even to clamp
+//! it — and reports `changed == false`. Clamping/sanitization
+//! applies from the first frame the slider is visible again, and
+//! that frame reports `changed == true` if the value moved.
+//! `changed` always means the value really is different after
+//! the call, however small the movement.
+//!
 //! This sanitization also applies to [`crate::FoxGui::slider_int`]
 //! (reversed ranges are swapped), which is computed with integer and
 //! `f64` arithmetic — not via `f32` — so large values above 2^24
@@ -108,6 +116,11 @@ impl FoxGui {
         let mut current = sanitize_value(old, min, max);
 
         let interaction = self.slider_interaction(label);
+        if self.is_suppressed() {
+            // Suppressed (collapsed window): never mutate the
+            // application's value, not even to clamp it.
+            return interaction.response;
+        }
         if let Some(fraction) = interaction.dragged_fraction {
             current = min + fraction * span;
         }
@@ -119,7 +132,9 @@ impl FoxGui {
         *value = current as f32;
 
         let mut response = interaction.response;
-        if old.is_nan() || (*value - old).abs() > f32::EPSILON {
+        // `changed` means the value really moved, however small
+        // (a NaN old value always counts: it was sanitized).
+        if old.is_nan() || *value != old {
             response.set_changed(true);
         }
 
@@ -160,6 +175,11 @@ impl FoxGui {
         let mut current = i64::from(old).clamp(min, max);
 
         let interaction = self.slider_interaction(label);
+        if self.is_suppressed() {
+            // Suppressed (collapsed window): never mutate the
+            // application's value, not even to clamp it.
+            return interaction.response;
+        }
         if let Some(fraction) = interaction.dragged_fraction {
             // span <= 2^32 - 1 is exactly representable in f64; the result is rounded
             // to the nearest integer, then clamped again for safety.
@@ -237,14 +257,16 @@ impl FoxGui {
             self.state_mut().slider_drag_id = None;
         }
 
-        // Keyboard arrows while focused.
+        // Keyboard arrows while focused. One step per press
+        // event, including repeats reported in the same frame.
         let mut key_direction = 0;
         if response.focused() {
-            if self.input().is_key_pressed(Key::Left) {
-                key_direction -= 1;
-            }
-            if self.input().is_key_pressed(Key::Right) {
-                key_direction += 1;
+            for key in &self.input().keys_pressed {
+                match key {
+                    Key::Left => key_direction -= 1,
+                    Key::Right => key_direction += 1,
+                    _ => {}
+                }
             }
         }
 

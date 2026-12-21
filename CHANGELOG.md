@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **AltGr text and key repeats**: characters produced with AltGr
+  (Ctrl+Alt, as Windows reports it) are inserted as typed text
+  instead of being swallowed as a shortcut, in both the core and
+  the winit backend; plain Ctrl/Cmd shortcuts still never leak
+  into text, and AltGr+A does not trigger select-all.
+  `keys_pressed` now keeps one entry per press event including
+  repeats, so two Backspaces batched into one frame delete twice
+  and repeated slider arrows step per event.
+- **Input sanitization at one point**: `begin_frame` sanitizes
+  `window_size`, `mouse_pos`, `scroll_delta`, `delta_time`, and
+  `pixels_per_point` (clamped to `0.1..=16.0`), and explicit
+  window positions are sanitized like sizes, so NaN/inf can no
+  longer reach layout, scroll state, or `DrawData`. A NaN scroll
+  delta no longer resets a window's scroll position. Reasonable
+  values pass through unchanged.
+- **Unbalanced push/pop stacks panic**: a `push_id` or
+  `begin_horizontal`/`begin_vertical` left open inside a window
+  panics at `window_end` (including collapsed/suppressed
+  windows), and one left open at the top level panics at
+  `end_frame`, instead of silently shifting the identity/layout
+  of everything after it. Scopes opened before a window and
+  closed after it remain valid.
+- **Suppressed widgets do not mutate values**: sliders inside a
+  collapsed window no longer clamp the application's value (or
+  report `changed`) while invisible; clamping applies from the
+  first visible frame and reports `changed` then. Slider
+  `changed` now means the value really moved, however small.
+
 - **Duplicate interactive Ids are now detected**: building two
   interactive widgets (button, checkbox, slider, text input,
   window) with the same Id in one frame panics with a message

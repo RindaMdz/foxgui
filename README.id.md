@@ -102,6 +102,13 @@ closure, dan juga menjadi doctest di file yang sama.
   dapat diubah kapan saja lewat `gui.style_mut()`.
 - **Response** — setiap widget mengembalikan `Response` dengan
   `clicked()`, `hovered()`, `changed()`, `focused()`, dan `rect()`.
+- **Kebenaran input** — karakter AltGr (Ctrl+Alt) adalah teks
+  ketikan, bukan shortcut; key repeat yang ter-batch dalam satu
+  frame semuanya berlaku; nilai input tidak berhingga disanitasi
+  di `begin_frame` sehingga NaN/inf tidak pernah mencapai draw
+  command; scope `push_id`/layout yang tidak seimbang panic,
+  bukan bocor; dan widget di dalam window collapsed tidak pernah
+  mengubah nilai aplikasi.
 
 ## Prinsip desain
 

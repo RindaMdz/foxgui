@@ -276,8 +276,10 @@ impl FoxGui {
         let modifiers = self.input().modifiers;
 
         // Characters typed on the platform (keyboard layout
-        // applied). Shortcut keystrokes are not text.
-        if !modifiers.command() {
+        // applied). Shortcut keystrokes are not text — except
+        // AltGr (Ctrl+Alt), whose characters are typed text on
+        // layouts that use it for `@`, `€`, brackets, etc.
+        if !modifiers.is_shortcut() {
             let typed = self.input().text_input.clone();
             for ch in typed.chars() {
                 if !ch.is_control() {
@@ -293,7 +295,8 @@ impl FoxGui {
         let keys = self.input().keys_pressed.clone();
         for key in keys {
             match key {
-                Key::A if modifiers.command() => {
+                // Select-all is a shortcut, not AltGr text input.
+                Key::A if modifiers.is_shortcut() => {
                     edit.anchor = 0;
                     edit.cursor = text.len();
                 }

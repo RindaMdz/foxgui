@@ -107,6 +107,12 @@ fit a closure, and is also a doctest in the same file.
 - **Response** — every widget returns a `Response` with
   `clicked()`, `hovered()`, `changed()`, `focused()`, and
   `rect()`.
+- **Input correctness** — AltGr characters (Ctrl+Alt) are typed
+  text, not shortcuts; key repeats batched into one frame all
+  apply; non-finite input values are sanitized at `begin_frame`
+  so NaN/inf never reaches draw commands; unbalanced
+  `push_id`/layout scopes panic instead of leaking; and widgets
+  inside a collapsed window never mutate application values.
 
 ## Design principles
 
